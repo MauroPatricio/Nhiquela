@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import User from '../models/UserModel.js';
 import RequestService from '../models/RequestServiceModel.js';
 import createNotification from '../utils/createNotification.js';
+import { notifyFleetManagerOnTripEvent } from '../utils.js';
 
 class DispatchService {
   /**
@@ -14,6 +15,15 @@ class DispatchService {
     try {
       console.log(`[DispatchService] Iniciando despacho para o pedido ${order.code}`);
       
+      if (order.targetDriverId) {
+        console.log(`[DispatchService] Pedido ${order.code} tem motorista alvo específico: ${order.targetDriverId}`);
+        const targetDriver = await User.findById(order.targetDriverId).select('_id name deviceToken locationGeo');
+        if (targetDriver) {
+          this._pingDriversSequentially(order, [targetDriver], io);
+          return;
+        }
+      }
+
       const originDetails = order.originDetails;
       if (!originDetails || !originDetails.lat || !originDetails.lng) {
         console.error(`[DispatchService] Falha: O pedido ${order.code} não tem coordenadas válidas.`);
@@ -25,9 +35,16 @@ class DispatchService {
       // Montar a query base de pesquisa de motoristas
       const query = {
         isDeliveryMan: true,
-        status: { $nin: ['Inativo', 'Pendente'] }, // Garantir que não está bloqueado ou pendente de aprovação
+        status: 'Disponível', // Garantir que está no estado ativo/disponível
         availability: 'active', // Motorista marcou-se como online na app
         'deliveryman.hasActiveService': { $ne: true }, // Não está em viagem
+        isBanned: { $ne: true },
+        isDeleted: { $ne: true },
+        $or: [
+          { blockedUntil: { $exists: false } },
+          { blockedUntil: null },
+          { blockedUntil: { $lt: new Date() } }
+        ],
         'locationGeo.coordinates.0': { $ne: 0 }, // Tem GPS válido
         'locationGeo.coordinates.1': { $ne: 0 },
         locationGeo: {
@@ -43,7 +60,14 @@ class DispatchService {
 
       // Se a viagem exige um tipo de veículo específico (Carro, Mota, Reboque)
       if (order.transportTypeId) {
-        query['deliveryman.transportType'] = order.transportTypeId;
+        query.$and = [
+          {
+            $or: [
+              { 'deliveryman.vehicle_type_id': order.transportTypeId },
+              { 'deliveryman.transportType': order.transportTypeId }
+            ]
+          }
+        ];
       }
 
       // Busca geospacial dos motoristas disponíveis
@@ -93,20 +117,35 @@ class DispatchService {
       await currentOrderState.save();
 
       // 2. Emitir o evento via WebSocket e Push Notification
-      const orderPayload = { ...currentOrderState.toObject(), type: 'requestService' };
+      const clientUser = await User.findById(currentOrderState.user?._id || currentOrderState.user);
+      const orderPayload = { 
+        ...currentOrderState.toObject(), 
+        type: 'requestService',
+        passengerName: clientUser?.name || "Cliente",
+        passengerImage: clientUser?.profileImage || clientUser?.photo || null,
+        passengerPhone: clientUser?.phoneNumber || "000000000"
+      };
       io.to(`driver_${driver._id}`).emit('new_order', orderPayload);
 
       // Send Push Notification
       const pickupLocation = currentOrderState.initialLocationName || 'Localização perto de si';
       console.log(`[DispatchService] 📲 Enviando push para motorista ${driver.name} (token: ${driver.deviceToken ? '✓' : 'sem token'})`);
-      await createNotification({
-        message: `📍 Nova viagem! Recolha em: ${pickupLocation}. Clique para aceitar.`,
+      createNotification({
+        message: `🚕 Nova viagem! Recolha em: ${pickupLocation}. Clique para aceitar.`,
         receiver_id: driver._id,
-        pushToken: driver.deviceToken || null // deviceToken é o campo correto no UserModel
-      });
+        pushToken: driver.deviceToken || null, // deviceToken é o campo correto no UserModel
+        type: 'new_order'
+      }).catch(err => console.error('[DispatchService] Erro ao enviar push:', err));
 
-      // 3. Esperar 30 segundos usando uma Promise
-      await new Promise(resolve => setTimeout(resolve, 30000));
+      notifyFleetManagerOnTripEvent({
+        driverId: driver._id,
+        tripOrOrder: currentOrderState,
+        status: 'Viagem Despachada',
+        message: `Nova oportunidade de viagem enviada ao motorista ${driver.name}.`
+      }).catch(err => console.error('[DispatchService] Erro ao notificar gestor por email:', err));
+
+      // 3. Esperar 50 segundos usando uma Promise
+      await new Promise(resolve => setTimeout(resolve, 50000));
 
       // 4. Verificar após 30s se o motorista aceitou
       const checkOrder = await RequestService.findById(order._id);

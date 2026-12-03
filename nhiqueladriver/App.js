@@ -1,4 +1,5 @@
 // App.tsx
+import './appPolyfills';
 import React, { useState, useEffect, useRef } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
@@ -25,25 +26,26 @@ import Toast from "react-native-toast-message";
 import FlashMessage from "react-native-flash-message";
 import api from "./src/api/apiConfig";
 import "./src/services/LocationService"; // Define as tarefas de background no escopo global
-
+import websocketService from "./src/services/websocketService";
+import PwaMobileShell from "./src/components/PwaMobileShell";
 // 🔗 Referência global de navegação
 export const navigationRef = createNavigationContainerRef();
 
 // ⚙️ Configuração de comportamento das notificações
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 // 🔔 Função para registrar o token do dispositivo
 async function registerForPushNotificationsAsync() {
-  if (!Device.isDevice) {
-    Alert.alert("As notificações push só funcionam em dispositivos físicos.");
+  if (Platform.OS === "web" || !Device.isDevice) {
     return null;
   }
 
@@ -60,18 +62,28 @@ async function registerForPushNotificationsAsync() {
     return null;
   }
 
-  const token = (await Notifications.getDevicePushTokenAsync()).data;
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId || 'nhiquela-4bfb5';
+  const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
 
-  console.log("📩 FCM / Device Push Token:", token);
+  console.log("📩 Expo Push Token:", token);
 
   if (Platform.OS === "android") {
-    await Notifications.setNotificationChannelAsync("driver_alerts", {
-      name: "Alertas de Pedido",
+    await Notifications.setNotificationChannelAsync("driver_alerts_urgent", {
+      name: "Alertas de Pedido Urgente",
       importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 500, 250, 500],
+      vibrationPattern: [0, 500, 250, 500, 250, 500],
       lightColor: "#FF231F7C",
       sound: "calldriver.mp3",
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      bypassDnd: true, // Força a notificação a tocar mesmo se não perturbar ativo (depende de permissões em alguns Androids)
     });
+  }
+
+  try {
+    await Notifications.registerTaskAsync('BACKGROUND-NOTIFICATION-TASK');
+    console.log("✅ Background notification task registered successfully");
+  } catch (err) {
+    console.log("❌ Failed to register background task", err);
   }
 
   return token;
@@ -87,6 +99,20 @@ function AppContent() {
 
   useEffect(() => {
     const registerToken = async () => {
+      // 📌 Definir Categorias de Notificação (Botões Aceitar/Rejeitar)
+      await Notifications.setNotificationCategoryAsync('new_order', [
+        {
+          identifier: 'accept',
+          buttonTitle: 'Aceitar Viagem',
+          options: { opensAppToForeground: true }
+        },
+        {
+          identifier: 'reject',
+          buttonTitle: 'Rejeitar',
+          options: { isDestructive: true }
+        }
+      ]);
+
       const deviceToken = await registerForPushNotificationsAsync();
       if (!deviceToken) return;
 
@@ -111,44 +137,83 @@ function AppContent() {
       }
     };
 
-    if (isAuthenticated && user) {
-      registerToken();
-    }
-
-    // 📨 Listener para notificações em foreground
-    notificationListener.current = Notifications.addNotificationReceivedListener(
-      (notification) => {
-        console.log("📩 Notificação recebida:", notification);
-
-        const title = notification.request.content.title || "Nova Notificação";
-        const body = notification.request.content.body || "";
-
-        // Vibrar e exibir Toast
-        Vibration.vibrate(500);
-        Toast.show({
-          type: "info",
-          text1: title,
-          text2: body,
-          position: "top",
-          visibilityTime: 4000,
-        });
+    if (Platform.OS !== "web") {
+      if (isAuthenticated && user) {
+        registerToken();
       }
-    );
 
-    // 🎯 Listener para clique/interação na notificação
-    responseListener.current = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
-        console.log("👉 Usuário interagiu com a notificação:", response);
-        const data = response.notification.request.content.data;
+      // Listener para notificações em foreground
+      notificationListener.current = Notifications.addNotificationReceivedListener(
+        (notification) => {
+          console.log("📩 Notificação recebida:", notification);
 
-        if (navigationRef.isReady() && data?.orderId) {
-          navigationRef.navigate("MainTabs", {
-            screen: "Home",
-            params: { orderId: data.orderId }
+          const title = notification.request.content.title || "Nova Notificação";
+          const body = notification.request.content.body || "";
+
+          // Vibrar e exibir Toast
+          Vibration.vibrate(500);
+          Toast.show({
+            type: "info",
+            text1: title,
+            text2: body,
+            position: "top",
+            visibilityTime: 4000,
           });
         }
+      );
+
+      // 🎯 Listener para clique/interação na notificação
+      responseListener.current = Notifications.addNotificationResponseReceivedListener(
+        (response) => {
+          console.log("👉 Usuário interagiu com a notificação:", response);
+          const data = response.notification.request.content.data;
+          const actionIdentifier = response.actionIdentifier;
+
+          // Se clicou no botão "Aceitar Viagem" da notificação
+          if (actionIdentifier === 'accept' && data?.orderId) {
+            console.log('✅ Motorista clicou no botão Aceitar Viagem da notificação!');
+            if (navigationRef.isReady()) {
+              navigationRef.navigate("MainTabs", {
+                screen: "Home",
+                params: { orderId: data.orderId, autoAccept: true }
+              });
+            }
+          }
+          // Se clicou no botão "Rejeitar"
+          else if (actionIdentifier === 'reject' && data?.orderId) {
+            console.log('❌ Motorista rejeitou a viagem a partir da notificação.');
+            if (navigationRef.isReady()) {
+               navigationRef.navigate("MainTabs", {
+                screen: "Home",
+                params: { orderId: data.orderId, autoReject: true }
+              });
+            }
+          }
+          // Clique normal na notificação (abrir app)
+          else {
+            if (navigationRef.isReady() && data?.orderId) {
+              navigationRef.navigate("MainTabs", {
+                screen: "Home",
+                params: { orderId: data.orderId }
+              });
+            }
+          }
+        }
+      );
+    }
+
+    // 🔥 OUVINTE GLOBAL DO WEBSOCKET PARA REDIRECIONAR EM NOVOS PEDIDOS
+    const handleGlobalNewOrder = (data) => {
+      console.log("🌐 App.js - Novo pedido detectado globalmente, forçando redirecionamento para a tela inicial...");
+      if (navigationRef.isReady()) {
+        navigationRef.navigate("MainTabs", {
+          screen: "Home",
+          params: { orderId: data._id || data.id }
+        });
       }
-    );
+    };
+    
+    websocketService.on('new_order', handleGlobalNewOrder);
 
     // Simular carregamento inicial
     const timer = setTimeout(() => setLoading(false), 1000);
@@ -161,6 +226,7 @@ function AppContent() {
       if (responseListener.current) {
         responseListener.current.remove();
       }
+      websocketService.off('new_order', handleGlobalNewOrder);
     };
   }, [isAuthenticated, user]);
 
@@ -196,7 +262,10 @@ function AppContent() {
     return false;
   };
 
-  const forceUpdate = appConfig && isVersionObsolete(currentVersion, appConfig.minAppVersionDriver);
+  const forceUpdate =
+    Platform.OS !== "web" &&
+    appConfig &&
+    isVersionObsolete(currentVersion, appConfig.minAppVersionDriver);
   const inMaintenance = appConfig && appConfig.isMaintenanceModeDriver;
 
   if (loading || configLoading) {
@@ -256,25 +325,30 @@ function AppContent() {
 // 🧭 App Principal
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <NavigationContainer 
-        ref={navigationRef}
-        linking={{
-          prefixes: ['nhiqueladriver://'],
-          config: {
-            screens: {
-              OrderDetailsScreen: 'order/:orderId'
+    <PwaMobileShell appName="Nhiquela Driver" subtitle="Adicione o Nhiquela Driver ao Ecrã Inicial do seu iPhone">
+      <SafeAreaProvider>
+        <NavigationContainer 
+          ref={navigationRef}
+          linking={{
+            prefixes: [
+              'nhiqueladriver://',
+              ...(Platform.OS === 'web' && typeof window !== 'undefined' ? [window.location.origin] : []),
+            ],
+            config: {
+              screens: {
+                OrderDetailsScreen: 'order/:orderId'
+              }
             }
-          }
-        }}
-      >
-        <LoadingProvider>
-          <AuthProvider>
-            <AppContent />
-          </AuthProvider>
-        </LoadingProvider>
-      </NavigationContainer>
-    </SafeAreaProvider>
+          }}
+        >
+          <LoadingProvider>
+            <AuthProvider>
+              <AppContent />
+            </AuthProvider>
+          </LoadingProvider>
+        </NavigationContainer>
+      </SafeAreaProvider>
+    </PwaMobileShell>
   );
 }
 

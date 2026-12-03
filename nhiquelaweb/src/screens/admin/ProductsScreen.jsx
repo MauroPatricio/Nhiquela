@@ -11,7 +11,7 @@ export default function ProductsScreen() {
   const [loading, setLoading] = useState(true);
 
   const [categoriesList, setCategoriesList] = useState([]);
-  const [provincesList] = useState(['Maputo Cidade', 'Maputo Província', 'Gaza', 'Inhambane', 'Sofala', 'Manica', 'Tete', 'Zambézia', 'Nampula', 'Cabo Delgado', 'Niassa']);
+  const [provincesList, setProvincesList] = useState([]);
   
   const [availableColors, setAvailableColors] = useState([]);
   const [availableSizes, setAvailableSizes] = useState([]);
@@ -23,17 +23,23 @@ export default function ProductsScreen() {
 
   const fetchData = async () => {
     try {
-      const [prodRes, catRes, colRes, sizeRes, supRes] = await Promise.all([
-        api.get('/products'),
+      const [prodRes, catRes, colRes, sizeRes, supRes, provRes] = await Promise.all([
+        api.get('/products/admin/all'),
         api.get('/categories').catch(() => ({ data: [] })),
         api.get('/colors').catch(() => ({ data: [] })),
         api.get('/sizes').catch(() => ({ data: [] })),
-        api.get('/users/sellers').catch(() => ({ data: { sellers: [] } }))
+        api.get('/users/sellers').catch(() => ({ data: { sellers: [] } })),
+        api.get('/provinces').catch(() => ({ data: [] }))
       ]);
       setProducts(prodRes.data.products || []);
-      setCategoriesList(catRes.data.categories ? catRes.data.categories.map(c => c.name) : ['Mercearia Básica', 'Bebidas']);
-      setAvailableColors(colRes.data.colors ? colRes.data.colors.map(c => c.name) : ['Preto', 'Branco']);
-      setAvailableSizes(sizeRes.data.sizes ? sizeRes.data.sizes.map(s => s.name) : ['P', 'M', 'G', 'Único']);
+      const cats = Array.isArray(catRes.data) ? catRes.data : (catRes.data?.categories || []);
+      setCategoriesList(cats);
+      const cols = Array.isArray(colRes.data) ? colRes.data : (colRes.data?.colors || []);
+      setAvailableColors(cols);
+      const sizes = Array.isArray(sizeRes.data) ? sizeRes.data : (sizeRes.data?.sizes || []);
+      setAvailableSizes(sizes);
+      const provs = Array.isArray(provRes.data) ? provRes.data : (provRes.data?.provinces || []);
+      setProvincesList(provs);
       setSuppliersList(supRes.data.sellers || []);
     } catch (error) {
       toast.error('Erro ao carregar dados dos produtos');
@@ -46,18 +52,32 @@ export default function ProductsScreen() {
   const [currentId, setCurrentId] = useState(null);
   const [formData, setFormData] = useState({ 
     nome: '', name: '', brand: '', category: '', province: '', price: '', countInStock: '', description: '', image: '', seller: '',
-    color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: ''
+    color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: '',
+    isAgricultural: false, unit: 'kg', minOrderQuantity: 1, allowDecimalQuantity: false, originProvince: '', harvestYear: new Date().getFullYear(), packagingOptions: []
   });
   
   const [showModal, setShowModal] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  
+  const [filterCategory, setFilterCategory] = useState('');
+
+  const kpis = {
+    total: products.length,
+    outOfStock: products.filter(p => p.countInStock <= 0).length,
+    onSale: products.filter(p => p.onSale).length,
+    totalValue: products.reduce((acc, p) => acc + ((Number(p.price) || 0) * (Number(p.countInStock) || 0)), 0)
+  };
+
+  const filteredForPagination = products.filter(p => 
+    filterCategory ? (typeof p.category === 'object' ? (p.category?.name || p.category?.nome) : p.category) === filterCategory : true
+  );
 
   const {
     currentPage, searchQuery, setSearchQuery, currentData: currentProducts,
     totalPages, nextPage, prevPage, totalItems, indexOfFirstItem, indexOfLastItem
-  } = usePagination(products, 10, ['nome', 'name', 'brand', 'category', 'province']);
+  } = usePagination(filteredForPagination, 10, ['nome', 'name', 'brand', 'category', 'province']);
 
   const handleImageUpload = async (e) => {
     const file = e.target.files[0];
@@ -77,9 +97,6 @@ export default function ProductsScreen() {
     } catch (error) {
       console.error(error);
       toast.error('Falha no upload. Verifique se o backend suporta a rota /upload.');
-      // Fallback para mock visual caso o backend falhe
-      const fakeUrl = URL.createObjectURL(file);
-      setFormData(prev => ({ ...prev, image: fakeUrl }));
     } finally {
       setUploadingImage(false);
     }
@@ -96,19 +113,27 @@ export default function ProductsScreen() {
       setCurrentId(product._id || product.id);
       setFormData({ 
         ...product,
-        category: typeof product.category === 'object' ? (product.category?.name || product.category?.nome || product.category?._id || '') : product.category,
-        brand: typeof product.brand === 'object' ? (product.brand?.name || product.brand?.nome || product.brand?._id || '') : product.brand,
-        province: typeof product.province === 'object' ? (product.province?.name || product.province?.nome || product.province?._id || '') : product.province,
+        category: typeof product.category === 'object' ? (product.category?._id || '') : (product.category || ''),
+        brand: typeof product.brand === 'object' ? (product.brand?.name || product.brand?.nome || product.brand?._id || '') : (product.brand || ''),
+        province: typeof product.province === 'object' ? (product.province?._id || '') : (product.province || ''),
         seller: typeof product.seller === 'object' ? (product.seller?._id || '') : (product.seller || ''),
-        color: Array.isArray(product.color) ? product.color.map(c => typeof c === 'object' ? (c.name || c.nome || c._id) : c) : [],
-        size: Array.isArray(product.size) ? product.size.map(s => typeof s === 'object' ? (s.name || s.nome || s._id) : s) : [],
+        color: Array.isArray(product.color) ? product.color.map(c => typeof c === 'object' ? (c._id || c.name) : c) : [],
+        size: Array.isArray(product.size) ? product.size.map(s => typeof s === 'object' ? (s._id || s.name) : s) : [],
+        isAgricultural: Boolean(product.isAgricultural),
+        unit: product.unit || 'kg',
+        minOrderQuantity: product.minOrderQuantity || 1,
+        allowDecimalQuantity: Boolean(product.allowDecimalQuantity),
+        originProvince: product.originProvince || '',
+        harvestYear: product.harvestYear || new Date().getFullYear(),
+        packagingOptions: Array.isArray(product.packagingOptions) ? product.packagingOptions : [],
       });
     } else {
       setIsEditing(false);
       setCurrentId(null);
       setFormData({ 
         nome: '', name: '', brand: '', category: '', province: '', price: '', countInStock: '', description: '', image: '', seller: '',
-        color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: ''
+        color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: '',
+        isAgricultural: false, unit: 'kg', minOrderQuantity: 1, allowDecimalQuantity: false, originProvince: '', harvestYear: new Date().getFullYear(), packagingOptions: []
       });
     }
     setShowModal(true);
@@ -129,25 +154,56 @@ export default function ProductsScreen() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!formData.nome || !formData.price || !formData.category || !formData.province) {
-      return toast.error('Nome (PT), Preço, Categoria e Província são obrigatórios.');
+    if (!formData.nome || !formData.price || !formData.category) {
+      return toast.error('Nome (PT), Preço e Categoria são obrigatórios.');
     }
-    if (formData.color.length === 0 || formData.size.length === 0) {
-      return toast.error('Deve selecionar pelo menos uma cor e um tamanho.');
+    if (!formData.isAgricultural && (formData.color.length === 0 || formData.size.length === 0)) {
+      return toast.error('Deve selecionar pelo menos uma cor e um tamanho (ou marcar como Produto Agrícola/Cereal).');
     }
+
+    const cleanPackaging = Array.isArray(formData.packagingOptions)
+      ? formData.packagingOptions
+          .filter(opt => opt.name && Number(opt.price) > 0)
+          .map((opt, idx) => ({
+            name: opt.name.trim(),
+            unit: opt.unit || formData.unit || 'kg',
+            weightKg: Number(opt.weightKg || 1),
+            price: Number(opt.price || 0),
+            stock: Number(opt.stock || 0),
+            isDefault: idx === 0
+          }))
+      : [];
+
+    const payload = {
+      ...formData,
+      name: (formData.name || '').trim() || formData.nome.trim(),
+      nome: formData.nome.trim(),
+      brand: (formData.brand || '').trim() || (formData.isAgricultural ? 'Produção Local' : 'Genérico'),
+      price: Number(formData.price || 0),
+      countInStock: Number(formData.countInStock || 0),
+      province: formData.province || undefined,
+      seller: formData.seller || undefined,
+      isAgricultural: Boolean(formData.isAgricultural),
+      unit: formData.unit || 'kg',
+      minOrderQuantity: Number(formData.minOrderQuantity || 1),
+      allowDecimalQuantity: Boolean(formData.allowDecimalQuantity),
+      originProvince: formData.originProvince || '',
+      harvestYear: formData.harvestYear ? Number(formData.harvestYear) : undefined,
+      packagingOptions: cleanPackaging,
+    };
     
     try {
       if (isEditing) {
-        await api.put(`/products/${currentId}`, formData);
+        await api.put(`/products/${currentId}`, payload);
         toast.success('Produto atualizado com sucesso!');
       } else {
-        await api.post('/products', formData);
+        await api.post('/products', payload);
         toast.success('Produto criado com sucesso!');
       }
       fetchData();
       handleCloseModal();
     } catch (error) {
-      toast.error('Erro ao guardar o produto');
+      toast.error(error.response?.data?.message || 'Erro ao guardar o produto');
     }
   };
 
@@ -165,12 +221,62 @@ export default function ProductsScreen() {
 
   return (
     <div className="animation-fade-in pb-5">
-      <div className="d-flex justify-content-between align-items-center mb-4">
+      
+      {/* KPIs */}
+      <div className="row g-3 mb-4">
+        <div className="col-6 col-md-3">
+          <div className="card shadow-sm-custom border-0 rounded-4 bg-primary-custom text-white h-100">
+            <div className="card-body p-3 d-flex flex-column justify-content-center">
+              <h6 className="mb-1 opacity-75 small">Total de Produtos</h6>
+              <h3 className="fw-bold mb-0">{kpis.total}</h3>
+            </div>
+          </div>
+        </div>
+        <div className="col-6 col-md-3">
+          <div className="card shadow-sm-custom border-0 rounded-4 bg-danger text-white h-100">
+            <div className="card-body p-3 d-flex flex-column justify-content-center">
+              <h6 className="mb-1 opacity-75 small">Esgotados</h6>
+              <h3 className="fw-bold mb-0">{kpis.outOfStock}</h3>
+            </div>
+          </div>
+        </div>
+        <div className="col-6 col-md-3">
+          <div className="card shadow-sm-custom border-0 rounded-4 bg-warning text-dark h-100">
+            <div className="card-body p-3 d-flex flex-column justify-content-center">
+              <h6 className="mb-1 opacity-75 small">Em Promoção</h6>
+              <h3 className="fw-bold mb-0">{kpis.onSale}</h3>
+            </div>
+          </div>
+        </div>
+        <div className="col-6 col-md-3">
+          <div className="card shadow-sm-custom border-0 rounded-4 bg-success text-white h-100">
+            <div className="card-body p-3 d-flex flex-column justify-content-center">
+              <h6 className="mb-1 opacity-75 small">Valor em Estoque</h6>
+              <h4 className="fw-bold mb-0">{kpis.totalValue.toLocaleString('pt-MZ', {minimumFractionDigits: 2, maximumFractionDigits: 2})} MT</h4>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-3">
         <div>
           <h2 className="fw-bold m-0 text-dark">Catálogo de Produtos</h2>
           <span className="text-muted small">Gestão de estoque, promoções, garantias e atributos</span>
         </div>
-        <div className="d-flex align-items-center gap-3">
+        <div className="d-flex align-items-center gap-3 flex-wrap">
+          <select 
+            className="form-select rounded-pill bg-light border-0 py-2 text-muted" 
+            style={{ width: 'auto', minWidth: '150px' }}
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+          >
+            <option value="">Todas Categorias</option>
+            {categoriesList.map(cat => (
+              <option key={cat._id || cat.name || cat} value={cat.name || cat.nome || cat}>
+                {cat.name || cat.nome || cat}
+              </option>
+            ))}
+          </select>
           <div className="position-relative" style={{ width: '250px' }}>
             <span className="position-absolute top-50 start-0 translate-middle-y ms-3 text-muted">
               <FontAwesomeIcon icon={faSearch} />
@@ -195,70 +301,70 @@ export default function ProductsScreen() {
             <table className="table table-hover align-middle m-0">
               <thead className="bg-light">
                 <tr>
-                  <th className="border-0 text-muted py-3 px-4 rounded-start-4">Produto</th>
-                  <th className="border-0 text-muted py-3">Categoria & Província</th>
-                  <th className="border-0 text-muted py-3">Preço</th>
-                  <th className="border-0 text-muted py-3">Estoque</th>
-                  <th className="border-0 text-muted py-3 text-end px-4 rounded-end-4">Ações</th>
+                  <th className="border-0 text-muted py-2 px-3 rounded-start-4 small">Produto</th>
+                  <th className="border-0 text-muted py-2 small">Categoria & Província</th>
+                  <th className="border-0 text-muted py-2 small">Preço</th>
+                  <th className="border-0 text-muted py-2 small">Estoque</th>
+                  <th className="border-0 text-muted py-2 text-end px-3 rounded-end-4 small">Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan="5" className="text-center py-5 text-muted"><FontAwesomeIcon icon={faSpinner} spin className="me-2" /> A carregar catálogo...</td></tr>
+                  <tr><td colSpan="5" className="text-center py-4 text-muted small"><FontAwesomeIcon icon={faSpinner} spin className="me-2" /> A carregar catálogo...</td></tr>
                 ) : currentProducts.length === 0 ? (
-                  <tr><td colSpan="5" className="text-center py-5 text-muted">Nenhum produto encontrado.</td></tr>
+                  <tr><td colSpan="5" className="text-center py-4 text-muted small">Nenhum produto encontrado.</td></tr>
                 ) : currentProducts.map(product => (
                   <tr key={product._id || product.id}>
-                    <td className="px-4">
-                      <div className="d-flex align-items-center py-2">
+                    <td className="px-3 py-1">
+                      <div className="d-flex align-items-center">
                         {product.image ? (
-                          <img src={product.image} alt={product.nome} className="rounded-3 shadow-sm me-3 border" style={{ width: '50px', height: '50px', objectFit: 'cover' }} />
+                          <img src={product.image} alt={product.nome} className="rounded-2 shadow-sm me-2 border" style={{ width: '35px', height: '35px', objectFit: 'cover' }} />
                         ) : (
-                          <div className="bg-light rounded-3 d-flex justify-content-center align-items-center me-3 text-muted border border-dashed" style={{ width: '50px', height: '50px' }}>
-                            <FontAwesomeIcon icon={faImage} />
+                          <div className="bg-light rounded-2 d-flex justify-content-center align-items-center me-2 text-muted border border-dashed" style={{ width: '35px', height: '35px' }}>
+                            <FontAwesomeIcon icon={faImage} size="sm" />
                           </div>
                         )}
                         <div>
-                          <div className="fw-bold text-dark text-truncate" style={{ maxWidth: '250px' }}>{product.nome}</div>
-                          <div className="text-muted small d-flex align-items-center gap-2 mt-1">
+                          <div className="fw-bold text-dark text-truncate small mb-0" style={{ maxWidth: '200px' }}>{product.nome}</div>
+                          <div className="text-muted" style={{ fontSize: '0.75rem' }}>
                             <span>{typeof product.brand === 'object' ? (product.brand?.name || product.brand?.nome) : (product.brand || 'Sem marca')}</span>
-                            {product.onSale && <span className="badge bg-danger">-{product.onSalePercentage}% OFF</span>}
+                            {product.onSale && <span className="badge bg-danger ms-1" style={{ fontSize: '0.65rem' }}>-{product.onSalePercentage}% OFF</span>}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td>
-                      <span className="badge bg-light text-dark border d-block mb-1 text-start" style={{width: 'max-content'}}>
+                    <td className="py-1">
+                      <span className="badge bg-light text-dark border d-block text-start mb-0" style={{width: 'max-content', fontSize: '0.7rem'}}>
                         {typeof product.category === 'object' ? (product.category?.name || product.category?.nome || 'N/A') : (product.category || 'N/A')}
                       </span>
-                      <div className="d-flex flex-column gap-1">
-                        <span className="small text-muted">{typeof product.province === 'object' ? (product.province?.name || product.province?.nome) : product.province}</span>
-                        {product.seller && <span className="badge bg-primary-subtle text-primary-custom border border-primary border-opacity-25" style={{width: 'max-content'}}>Vendedor: {typeof product.seller === 'object' ? (product.seller?.name || product.seller?.nome) : product.seller}</span>}
+                      <div className="d-flex flex-column">
+                        <span className="text-muted" style={{ fontSize: '0.7rem' }}>{typeof product.province === 'object' ? (product.province?.name || product.province?.nome) : product.province}</span>
+                        {product.seller && <span className="badge bg-primary-subtle text-primary-custom border border-primary border-opacity-25 mt-1" style={{width: 'max-content', fontSize: '0.65rem'}}>Vend: {typeof product.seller === 'object' ? (product.seller?.name || product.seller?.nome) : product.seller}</span>}
                       </div>
                     </td>
-                    <td>
+                    <td className="py-1">
                       {product.onSale ? (
                         <div>
-                          <span className="fw-bold text-danger">{parseFloat(product.price - (product.price * (product.onSalePercentage/100))).toFixed(2)} MT</span><br/>
-                          <span className="text-muted small text-decoration-line-through">{parseFloat(product.price).toFixed(2)} MT</span>
+                          <span className="fw-bold text-danger small">{parseFloat(product.price - (product.price * (product.onSalePercentage/100))).toFixed(2)} MT</span><br/>
+                          <span className="text-muted text-decoration-line-through" style={{ fontSize: '0.7rem' }}>{parseFloat(product.price).toFixed(2)} MT</span>
                         </div>
                       ) : (
-                        <span className="fw-bold text-primary-custom">{parseFloat(product.price).toFixed(2)} MT</span>
+                        <span className="fw-bold text-primary-custom small">{parseFloat(product.price).toFixed(2)} MT</span>
                       )}
                     </td>
-                    <td>
+                    <td className="py-1">
                       {product.countInStock > 10 ? (
-                        <span className="badge rounded-pill bg-success-subtle text-success border border-success border-opacity-25 px-3 py-2">{product.countInStock} un</span>
+                        <span className="badge rounded-pill bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1" style={{ fontSize: '0.7rem' }}>{product.countInStock} un</span>
                       ) : product.countInStock > 0 ? (
-                        <span className="badge rounded-pill bg-warning-subtle text-warning border border-warning border-opacity-25 px-3 py-2 text-dark">{product.countInStock} un</span>
+                        <span className="badge rounded-pill bg-warning-subtle text-warning border border-warning border-opacity-25 px-2 py-1 text-dark" style={{ fontSize: '0.7rem' }}>{product.countInStock} un</span>
                       ) : (
-                        <span className="badge rounded-pill bg-danger-subtle text-danger border border-danger border-opacity-25 px-3 py-2">Esgotado</span>
+                        <span className="badge rounded-pill bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1" style={{ fontSize: '0.7rem' }}>Esgotado</span>
                       )}
                     </td>
-                    <td className="text-end px-4">
-                      <button className="btn btn-sm btn-light text-secondary me-2 rounded-3 shadow-sm" onClick={() => handleOpenDetails(product)} title="Ver Detalhes"><FontAwesomeIcon icon={faEye} /></button>
-                      <button className="btn btn-sm btn-light text-primary-custom me-2 rounded-3 shadow-sm" onClick={() => handleOpenModal(product)} title="Editar"><FontAwesomeIcon icon={faEdit} /></button>
-                      <button className="btn btn-sm btn-light text-danger rounded-3 shadow-sm" onClick={() => handleDelete(product._id || product.id)} title="Eliminar"><FontAwesomeIcon icon={faTrash} /></button>
+                    <td className="text-end px-3 py-1">
+                      <button className="btn btn-sm btn-light text-secondary me-1 rounded-2 shadow-sm" onClick={() => handleOpenDetails(product)} title="Ver Detalhes" style={{ padding: '0.2rem 0.4rem' }}><FontAwesomeIcon icon={faEye} size="sm" /></button>
+                      <button className="btn btn-sm btn-light text-primary-custom me-1 rounded-2 shadow-sm" onClick={() => handleOpenModal(product)} title="Editar" style={{ padding: '0.2rem 0.4rem' }}><FontAwesomeIcon icon={faEdit} size="sm" /></button>
+                      <button className="btn btn-sm btn-light text-danger rounded-2 shadow-sm" onClick={() => handleDelete(product._id || product.id)} title="Eliminar" style={{ padding: '0.2rem 0.4rem' }}><FontAwesomeIcon icon={faTrash} size="sm" /></button>
                     </td>
                   </tr>
                 ))}
@@ -295,20 +401,20 @@ export default function ProductsScreen() {
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-bold small text-muted mb-1">Marca / Sabor</label>
-                    <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.brand} onChange={(e) => setFormData({...formData, brand: e.target.value})} required />
+                    <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.brand} onChange={(e) => setFormData({...formData, brand: e.target.value})} placeholder="Ex: Produção Local" />
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-bold small text-muted mb-1">Categoria</label>
                     <select className="form-select bg-light border-0 py-2 rounded-3" value={formData.category} onChange={(e) => setFormData({...formData, category: e.target.value})} required>
                       <option value="">Selecione...</option>
-                      {categoriesList.map(c => <option key={c} value={c}>{c}</option>)}
+                      {categoriesList.map(c => <option key={c._id || c} value={c._id || c}>{c.name || c.nome || c}</option>)}
                     </select>
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-bold small text-muted mb-1">Localização (Província)</label>
-                    <select className="form-select bg-light border-0 py-2 rounded-3" value={formData.province} onChange={(e) => setFormData({...formData, province: e.target.value})} required>
-                      <option value="">Selecione...</option>
-                      {provincesList.map(p => <option key={p} value={p}>{p}</option>)}
+                    <select className="form-select bg-light border-0 py-2 rounded-3" value={formData.province} onChange={(e) => setFormData({...formData, province: e.target.value})}>
+                      <option value="">Opcional...</option>
+                      {provincesList.map(p => <option key={p._id || p} value={p._id || p}>{p.name || p.nome || p}</option>)}
                     </select>
                   </div>
                   <div className="col-md-4">
@@ -351,26 +457,69 @@ export default function ProductsScreen() {
                   </div>
                 </div>
 
+                <h6 className="fw-bold text-primary-custom mb-3 border-bottom pb-2">Cereais / Produto Agrícola</h6>
+                <div className="p-3 rounded-4 mb-4 border" style={{ backgroundColor: '#f0fdf4' }}>
+                  <div className="form-check form-switch mb-2">
+                    <input className="form-check-input" type="checkbox" role="switch" id="adminAgriCheck" checked={Boolean(formData.isAgricultural)} onChange={(e) => setFormData({ ...formData, isAgricultural: e.target.checked })} />
+                    <label className="form-check-label fw-bold small text-success" htmlFor="adminAgriCheck">🌾 Produto Agrícola / Cereal (kg, saco, tonelada; sem obrigatoriedade de cor/tamanho)</label>
+                  </div>
+                  {formData.isAgricultural && (
+                    <div className="row g-2 mt-1">
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Unidade</label>
+                        <select className="form-select form-select-sm" value={formData.unit || 'kg'} onChange={(e) => setFormData({ ...formData, unit: e.target.value })}>
+                          <option value="kg">kg</option>
+                          <option value="saco">saco</option>
+                          <option value="tonelada">tonelada</option>
+                          <option value="lata">lata</option>
+                          <option value="g">g</option>
+                          <option value="unidade">unidade</option>
+                        </select>
+                      </div>
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Qtd. Mínima</label>
+                        <input type="number" step="0.1" className="form-control form-control-sm" value={formData.minOrderQuantity || 1} onChange={(e) => setFormData({ ...formData, minOrderQuantity: e.target.value })} />
+                      </div>
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Província Origem</label>
+                        <input type="text" className="form-control form-control-sm" placeholder="Ex: Zambézia" value={formData.originProvince || ''} onChange={(e) => setFormData({ ...formData, originProvince: e.target.value })} />
+                      </div>
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Ano Colheita</label>
+                        <input type="number" className="form-control form-control-sm" value={formData.harvestYear || ''} onChange={(e) => setFormData({ ...formData, harvestYear: e.target.value })} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <h6 className="fw-bold text-primary-custom mb-3 border-bottom pb-2">Variantes do Produto</h6>
                 <div className="row g-3 mb-4">
                   <div className="col-md-6">
                     <label className="form-label fw-bold small text-muted mb-2"><FontAwesomeIcon icon={faPalette} className="me-1"/> Cores Disponíveis</label>
                     <div className="d-flex flex-wrap gap-2">
-                      {availableColors.map(c => (
-                        <div key={c} className={`badge border cursor-pointer p-2 ${formData.color.includes(c) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('color', c)}>
-                          {c}
-                        </div>
-                      ))}
+                      {availableColors.map(c => {
+                        const cId = c._id || c;
+                        const cLabel = c.name || c.nome || c;
+                        return (
+                          <div key={cId} className={`badge border cursor-pointer p-2 ${formData.color.includes(cId) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('color', cId)}>
+                            {cLabel}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                   <div className="col-md-6">
                     <label className="form-label fw-bold small text-muted mb-2"><FontAwesomeIcon icon={faRuler} className="me-1"/> Tamanhos Disponíveis</label>
                     <div className="d-flex flex-wrap gap-2">
-                      {availableSizes.map(s => (
-                        <div key={s} className={`badge border cursor-pointer p-2 ${formData.size.includes(s) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('size', s)}>
-                          {s}
-                        </div>
-                      ))}
+                      {availableSizes.map(s => {
+                        const sId = s._id || s;
+                        const sLabel = s.name || s.nome || s;
+                        return (
+                          <div key={sId} className={`badge border cursor-pointer p-2 ${formData.size.includes(sId) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('size', sId)}>
+                            {sLabel}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

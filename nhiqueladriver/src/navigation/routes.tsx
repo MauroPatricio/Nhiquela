@@ -15,6 +15,8 @@ export type RootStackParamList = {
   EditProfile?: undefined;
   BanAppeal: { banReason?: string } | undefined;
   TripChat: { tripId: string; tripRef?: string };
+  MultiStopTrip: { trip: any };
+  FleetDriver?: undefined;
 };
 
 
@@ -33,4 +35,6 @@ export const ROUTES = {
   UPDATE_PROFILE: "EditProfile",
   BAN_APPEAL: "BanAppeal",
   TRIP_CHAT: "TripChat",
+  MULTI_STOP_TRIP: "MultiStopTrip",
+  FLEET_DRIVER: "FleetDriver",
 } as const;

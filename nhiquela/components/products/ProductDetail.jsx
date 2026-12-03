@@ -1,15 +1,17 @@
 import { Image } from 'expo-image';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Dimensions, Platform } from 'react-native';
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { io } from 'socket.io-client';
 import { Ionicons, SimpleLineIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useDispatch, useSelector } from 'react-redux';
-import { addToBasket, removeFromBasket, selectBasketItemsWithId, addSellers, removeSeller, getItemsBySellerId } from '../../features/basketSlice';
+import { addToBasket, removeFromBasket, selectBasketItems, selectBasketItemsWithId, addSellers, removeSeller, getItemsBySellerId } from '../../features/basketSlice';
 import { selectUserLocation } from '../../features/locationSlice';
 import { getDistance } from 'geolib';
 import BasketIcon from '../BasketIcon';
 import { useToast } from 'react-native-toast-notifications';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const { width, height } = Dimensions.get('window');
 const PRIMARY_COLOR = '#7F00FF';
@@ -28,7 +30,7 @@ const ProductDetail = () => {
     name = itemData?.name,
     image = itemData?.image,
     description,
-    rating = itemData.rating || 0,
+    rating = itemData?.rating || 0,
     numReviews = itemData?.numReviews || 0,
     countInStock = itemData?.countInStock || 0,
     priceFromSeller = itemData?.priceFromSeller,
@@ -40,20 +42,156 @@ const ProductDetail = () => {
     isOrdered = itemData?.isOrdered,
     orderPeriod = itemData?.orderPeriod,
     province = itemData?.province,
+    productType = itemData?.productType || item?.productType,
+    isDigital = itemData?.isDigital || item?.isDigital,
+    unit = itemData?.unit || item?.unit || 'kg',
+    isAgricultural: rawIsAgri = itemData?.isAgricultural,
+    minOrderQuantity = itemData?.minOrderQuantity || 1,
+    allowDecimalQuantity = itemData?.allowDecimalQuantity || false,
+    originProvince = itemData?.originProvince || '',
+    harvestYear = itemData?.harvestYear || '',
+    packagingOptions: rawPackagingOptions = itemData?.packagingOptions || [],
   } = itemData;
+
+  const packagingOptions = Array.isArray(rawPackagingOptions) ? rawPackagingOptions : [];
+  const isAgricultural = Boolean(rawIsAgri || packagingOptions.length > 0 || ['kg', 't', 'saco', 'tonelada', 'lata'].includes(unit));
+  const [selectedPackaging, setSelectedPackaging] = useState(
+    () => packagingOptions.find(p => p.isDefault) || packagingOptions[0] || null
+  );
+  const activePrice = selectedPackaging ? Number(selectedPackaging.price || 0) : Number(price || 0);
+  const activeStock = selectedPackaging && typeof selectedPackaging.stock === 'number' ? selectedPackaging.stock : countInStock;
+  const allowDecimals = Boolean(allowDecimalQuantity && !selectedPackaging);
+  const qtyStep = allowDecimals ? 0.5 : 1;
+  const minQty = Math.max(qtyStep, Number(minOrderQuantity || 1));
+
+  const isDigitalProduct = (() => {
+    const type = String(productType || itemData?.productType || item?.productType || '').toUpperCase().trim();
+    if (type === 'PHYSICAL') return false;
+    if (type === 'DIGITAL') return true;
+    const isDig = isDigital ?? itemData?.isDigital ?? item?.isDigital;
+    if (isDig === false || isDig === 'false') return false;
+    if (isDig === true || isDig === 'true') return true;
+    const digType = itemData?.digitalType || item?.digitalType;
+    if (digType && String(digType).trim() !== '') return true;
+    const digInst = itemData?.digitalInstructions || item?.digitalInstructions;
+    if (digInst && String(digInst).trim() !== '') return true;
+    return false;
+  })();
+
+  const effectiveProductType = isDigitalProduct ? 'DIGITAL' : 'PHYSICAL';
 
   const seller = itemData?.sellerDetails || itemData?.seller;
   const sellerName = seller?.seller?.name || seller?.name || 'Fornecedor N/A';
 
+  // Resolve seller location text from multiple possible fields
+  const getSellerLocationText = () => {
+    // 1. Province populated on the product itself
+    if (province?.name) return province.name;
+
+    const s = seller?.seller || seller || {};
+    const userSeller = seller?.userId?.seller || {};
+
+    // 2. Address from seller embedded object (user.seller.address)
+    if (userSeller.address) return userSeller.address;
+
+    // 3. Province name from user.seller.province (if populated)
+    if (userSeller.province?.name) return userSeller.province.name;
+
+    // 4. Direct fields on seller provider document
+    if (s.address) return s.address;
+    if (s.location?.address) return s.location.address;
+    if (s.district) return s.district;
+    if (s.city) return s.city;
+
+    // 5. User-level address (less likely but fallback)
+    const u = seller?.userId || {};
+    if (u.address) return u.address;
+
+    return null;
+  };
+  const sellerLocationText = getSellerLocationText();
+
   const [count, setCount] = useState(0);
   const [activeTab, setActiveTab] = useState('detalhes'); // 'detalhes' ou 'fornecedor'
 
+  const allBasketItems = useSelector(selectBasketItems);
   const items = useSelector(selectBasketItemsWithId(_id));
   const userLocation = useSelector(selectUserLocation);
   const dispatch = useDispatch();
 
   const [freightCalculated, setFreightCalculated] = useState(null);
   const [isCalculating, setIsCalculating] = useState(false);
+
+  // Estado em tempo real: aberta/fechada
+  // isSellerOpen vem do backend no produto; seller?.openstore é o fallback legacy
+  const initialOpen = itemData?.isSellerOpen !== undefined
+    ? itemData.isSellerOpen
+    : (seller?.openstore === true);
+  const [isSellerOpen, setIsSellerOpen] = useState(initialOpen);
+
+  const [isFavorite, setIsFavorite] = useState(false);
+
+  const checkIsFavorite = useCallback(async () => {
+    try {
+      const stored = await AsyncStorage.getItem('@fav_products');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        const exists = parsed.some(fav => fav._id === _id);
+        setIsFavorite(exists);
+      }
+    } catch (error) {
+      console.error("Erro ao verificar favorito:", error);
+    }
+  }, [_id]);
+
+  useEffect(() => {
+    checkIsFavorite();
+  }, [checkIsFavorite]);
+
+  const toggleFavorite = async () => {
+    try {
+      const stored = await AsyncStorage.getItem('@fav_products');
+      let parsed = stored ? JSON.parse(stored) : [];
+
+      if (isFavorite) {
+        parsed = parsed.filter(fav => fav._id !== _id);
+        setIsFavorite(false);
+        toast.show('Removido dos favoritos', { type: 'warning', placement: 'top' });
+      } else {
+        parsed.push(itemData);
+        setIsFavorite(true);
+        toast.show('Adicionado aos favoritos', { type: 'success', placement: 'top' });
+      }
+
+      await AsyncStorage.setItem('@fav_products', JSON.stringify(parsed));
+    } catch (error) {
+      console.error("Erro ao atualizar favorito:", error);
+      toast.show('Erro ao atualizar favorito', { type: 'danger', placement: 'top' });
+    }
+  };
+
+  // Escuta evento socket para actualizar o estado da loja instantaneamente
+  useEffect(() => {
+    const isDev = process.env.NODE_ENV !== 'production';
+    const import_api = require('../../hooks/createConnectionApi').default;
+    const baseURL = import_api?.defaults?.baseURL?.replace('/api', '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com');
+    const productSocket = io(`${baseURL}`, { transports: ['websocket'] });
+
+    const sellerId = String(seller?._id || seller?.seller?._id || '');
+
+    const handleStoreStatus = ({ sellerId: changedId, isOpen }) => {
+      if (sellerId && String(changedId) === sellerId) {
+        setIsSellerOpen(isOpen);
+      }
+    };
+
+    productSocket.on('storeStatusChanged', handleStoreStatus);
+
+    return () => {
+      productSocket.off('storeStatusChanged', handleStoreStatus);
+      productSocket.disconnect();
+    };
+  }, []);
 
   const calculateFreight = () => {
     setIsCalculating(true);
@@ -63,13 +201,23 @@ const ProductDetail = () => {
       return;
     }
     
-    if (seller?.latitude && seller?.longitude) {
+    // A API retorna seller.location.lat / seller.location.lng (objeto embebido)
+    // com fallback para seller.latitude / seller.longitude (campos directos)
+    const sellerLat = parseFloat(
+      seller?.location?.lat ?? seller?.latitude ?? seller?.seller?.location?.lat ?? seller?.seller?.latitude
+    );
+    const sellerLng = parseFloat(
+      seller?.location?.lng ?? seller?.longitude ?? seller?.seller?.location?.lng ?? seller?.seller?.longitude
+    );
+
+    if (!isNaN(sellerLat) && !isNaN(sellerLng)) {
       const dist = getDistance(
         { latitude: userLocation.latitude, longitude: userLocation.longitude },
-        { latitude: parseFloat(seller.latitude), longitude: parseFloat(seller.longitude) }
+        { latitude: sellerLat, longitude: sellerLng }
       );
       
       const distanceInKm = dist / 1000;
+      // Preço base: 100 MT; acrescenta 10 MT por km acima de 10 km
       let price = 100;
       if (distanceInKm >= 10) {
         price = 100 + (distanceInKm * 10);
@@ -83,56 +231,98 @@ const ProductDetail = () => {
   };
 
   const addItemToBasket = () => {
-    const currentQuantity = items.length;
-    if (currentQuantity + count >= countInStock && !isOrdered) return;
-    setCount(count + 1);
-    
+    const existingForOption = items.find(i => (i.packagingOption?.name || '') === (selectedPackaging?.name || ''));
+    const currentQty = existingForOption ? Number(existingForOption.quantity || 0) : 0;
+    const step = count === 0 ? Math.max(minQty, qtyStep) : qtyStep;
+    if (activeStock !== undefined && currentQty + step > activeStock && !isOrdered) {
+      toast.show(`Stock disponível: ${activeStock}`, { type: 'warning', placement: 'top' });
+      return;
+    }
+    const nextCount = Math.round((count + step) * 100) / 100;
+    setCount(nextCount);
+
     dispatch(addToBasket({
-      _id, nome, name, image, description, rating, numReviews, countInStock,
-      priceFromSeller, price, onSale, seller, sellerName, discount,
-      comissionPercentage, sellerEarningsAfterDiscount,
-      quantity: currentQuantity + count + 1,
+      _id,
+      nome,
+      name: selectedPackaging ? `${nome || name} (${selectedPackaging.name})` : (nome || name),
+      image,
+      description,
+      rating,
+      numReviews,
+      countInStock: activeStock,
+      priceFromSeller: selectedPackaging ? selectedPackaging.price : priceFromSeller,
+      price: activePrice,
+      onSale,
+      seller,
+      sellerName,
+      discount,
+      comissionPercentage,
+      sellerEarningsAfterDiscount,
+      productType: effectiveProductType,
+      isDigital: isDigitalProduct,
+      digitalInstructions: itemData?.digitalInstructions || item?.digitalInstructions || '',
+      digitalType: itemData?.digitalType || item?.digitalType,
+      unit: selectedPackaging?.unit || unit || 'kg',
+      isAgricultural,
+      minOrderQuantity: minQty,
+      allowDecimalQuantity: allowDecimals,
+      packagingOption: selectedPackaging ? {
+        name: selectedPackaging.name,
+        unit: selectedPackaging.unit || unit || 'kg',
+        weightKg: selectedPackaging.weightKg,
+        price: selectedPackaging.price,
+      } : null,
+      quantity: step,
     }));
-    
+
     dispatch(addSellers({ seller }));
-    
-    toast.show(`${nome} adicionado ao carrinho!`, {
-      type: 'success', placement: 'top', duration: 3000, animationType: 'slide-in',
+
+    toast.show(`${nome || name} adicionado ao carrinho!`, {
+      type: 'success', placement: 'top', duration: 2500, animationType: 'slide-in',
     });
   };
 
   const removeItem = () => {
-    if (count === 0) return;
-    setCount(count - 1);
-    
-    if (count === 1) {
-      dispatch(removeFromBasket({ _id }));
-      const remainingItemsFromSeller = getItemsBySellerId(seller._id);
-      if (remainingItemsFromSeller.length === 0) {
+    if (count <= 0) return;
+    const nextCount = Math.max(0, Math.round((count - qtyStep) * 100) / 100);
+    setCount(nextCount < minQty ? 0 : nextCount);
+
+    dispatch(removeFromBasket({
+      _id,
+      packagingOption: selectedPackaging,
+      decrementBy: nextCount < minQty ? 0 : qtyStep,
+    }));
+
+    if (nextCount < minQty) {
+      const remainingFromSeller = getItemsBySellerId(allBasketItems, seller?._id)
+        .filter(i => i._id !== _id || (i.packagingOption?.name || '') !== (selectedPackaging?.name || ''));
+      if (remainingFromSeller.length === 0 && seller?._id) {
         dispatch(removeSeller({ sellerId: seller._id }));
       }
     }
-    toast.show(`${nome} removido do carrinho!`, {
-      type: 'warning', placement: 'top', duration: 3000, animationType: 'slide-in',
+    toast.show(`${nome || name} atualizado no carrinho!`, {
+      type: 'warning', placement: 'top', duration: 2000, animationType: 'slide-in',
     });
   };
 
   const navigateToSeller = () => {
     if (!seller) return;
     const targetSeller = seller.seller || seller;
+    // Extract correct user account ID (from seller.userId) so we can query /users/:id successfully
+    const correctId = seller.userId?._id || seller.userId || seller._id || seller.id || targetSeller._id || targetSeller.id;
     navigation.navigate('SellerScreen', {
-      id: targetSeller._id || targetSeller.id,
-      name: targetSeller.name,
-      logo: targetSeller.logo,
-      description: targetSeller.description,
-      rating: targetSeller.rating,
-      numReviews: targetSeller.numReviews,
-      province: targetSeller.province,
-      address: targetSeller.address,
-      latitude: targetSeller.latitude,
-      longitude: targetSeller.longitude,
-      openstore: targetSeller.isOpen,
-      tipoEstabelecimento: targetSeller.tipoEstabelecimento
+      id: correctId,
+      name: targetSeller.name || seller.name,
+      logo: targetSeller.logo || seller.logo,
+      description: targetSeller.description || seller.description,
+      rating: targetSeller.rating || seller.rating,
+      numReviews: targetSeller.numReviews || seller.numReviews,
+      province: targetSeller.province || seller.province,
+      address: targetSeller.address || seller.address,
+      latitude: targetSeller.latitude || seller.latitude,
+      longitude: targetSeller.longitude || seller.longitude,
+      openstore: targetSeller.openstore === true || seller.openstore === true,
+      tipoEstabelecimento: targetSeller.tipoEstabelecimento || seller.tipoEstabelecimento
     });
   };
 
@@ -166,8 +356,12 @@ const ProductDetail = () => {
             <TouchableOpacity style={styles.iconButton} onPress={() => navigation.goBack()}>
               <Ionicons name="chevron-back" size={24} color="#333" />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.iconButton}>
-              <Ionicons name="heart-outline" size={24} color="#333" />
+            <TouchableOpacity style={styles.iconButton} onPress={toggleFavorite}>
+              <Ionicons 
+                name={isFavorite ? "heart" : "heart-outline"} 
+                size={24} 
+                color={isFavorite ? "#EF4444" : "#333"} 
+              />
             </TouchableOpacity>
           </SafeAreaView>
 
@@ -191,6 +385,11 @@ const ProductDetail = () => {
                 <Text style={styles.badgeText}>Esgotado</Text>
               </View>
             )}
+            <View style={[styles.badge, { backgroundColor: isDigitalProduct ? '#9333EA' : '#2563EB' }]}>
+              <Text style={styles.badgeText}>
+                {isDigitalProduct ? '🔑 Digital' : '📦 Físico'}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -207,18 +406,51 @@ const ProductDetail = () => {
           </View>
 
           <View style={styles.priceRow}>
-            {onSale ? (
+            {onSale && discount > 0 ? (
               <>
-                <Text style={styles.promoPrice}>{discount} MT</Text>
-                <Text style={styles.originalPrice}>{price} MT</Text>
+                <Text style={styles.promoPrice}>{activePrice} MT</Text>
+                <Text style={styles.originalPrice}>{activePrice + Number(discount || 0)} MT</Text>
                 <View style={styles.savingBadge}>
-                  <Text style={styles.savingText}>Poupança de {(price - discount).toFixed(2)} MT</Text>
+                  <Text style={styles.savingText}>Poupança de {Number(discount || 0).toFixed(2)} MT</Text>
                 </View>
               </>
             ) : (
-              <Text style={styles.normalPrice}>{price} MT</Text>
+              <Text style={styles.normalPrice}>
+                {activePrice} MT{selectedPackaging ? ` / ${selectedPackaging.name}` : (unit ? ` / ${unit}` : '')}
+              </Text>
             )}
           </View>
+
+          {packagingOptions.length > 0 && (
+            <View style={{ marginTop: 12 }}>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#374151', marginBottom: 8 }}>
+                🌾 Formato & Embalagem
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {packagingOptions.map((pkg, idx) => {
+                  const active = selectedPackaging?.name === pkg.name;
+                  return (
+                    <TouchableOpacity
+                      key={`${pkg.name}-${idx}`}
+                      onPress={() => setSelectedPackaging(pkg)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        borderWidth: 1.5,
+                        borderColor: active ? PRIMARY_COLOR : '#E5E7EB',
+                        backgroundColor: active ? '#F3E8FF' : '#F9FAFB',
+                      }}
+                    >
+                      <Text style={{ fontWeight: '700', fontSize: 12, color: active ? PRIMARY_COLOR : '#1F2937' }}>
+                        {pkg.name} • {pkg.price} MT
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
         </View>
 
         {/* Separador */}
@@ -231,48 +463,18 @@ const ProductDetail = () => {
           </View>
           <View style={styles.supplierInfo}>
             <Text style={styles.supplierName}>{sellerName}</Text>
-            {province?.name ? (
+            {sellerLocationText ? (
               <Text style={styles.supplierLocation}>
-                <Ionicons name="location" size={12} color="#666" /> {province.name}
+                <Ionicons name="location" size={12} color="#666" /> {sellerLocationText}
               </Text>
             ) : (
               <Text style={styles.supplierLocation}>
-                <Ionicons name="location" size={12} color="#666" /> Localização Indisponível
+                <Ionicons name="location" size={12} color="#666" /> Maputo
               </Text>
             )}
           </View>
           <Ionicons name="chevron-forward" size={20} color="#CCC" />
         </TouchableOpacity>
-
-        <View style={styles.divider} />
-
-        {/* Calculadora de Entrega */}
-        <View style={styles.contentSection}>
-          <Text style={styles.sectionTitle}>Entrega e Prazos</Text>
-          {isOrdered && (
-            <View style={styles.infoBox}>
-              <Ionicons name="time-outline" size={20} color="#FF9500" />
-              <Text style={styles.infoBoxText}>
-                Este produto é por encomenda. Tempo estimado de produção/entrega: <Text style={{fontWeight: 'bold'}}>{orderPeriod}</Text>.
-              </Text>
-            </View>
-          )}
-          <View style={styles.deliveryCalculator}>
-            <View style={styles.calcRow}>
-              <Ionicons name="location-outline" size={20} color={PRIMARY_COLOR} />
-              <Text style={styles.calcText}>
-                {freightCalculated ? `Entrega a ${freightCalculated.distance} km de distância` : 'Calcular custo de entrega para o seu endereço'}
-              </Text>
-            </View>
-            <TouchableOpacity style={styles.calcBtn} onPress={calculateFreight} disabled={isCalculating}>
-              <Text style={styles.calcBtnText}>
-                {freightCalculated ? `${freightCalculated.price} MT` : (isCalculating ? 'Calculando...' : 'Calcular Frete')}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <View style={styles.divider} />
 
         {/* Tabs de Detalhes */}
         <View style={styles.tabsContainer}>
@@ -300,9 +502,15 @@ const ProductDetail = () => {
                 <Text style={styles.specValue}>{itemData.category?.name || 'N/A'}</Text>
               </View>
               <View style={styles.specRow}>
-                <Text style={styles.specLabel}>Stock Mínimo</Text>
-                <Text style={styles.specValue}>{isOrdered ? 'Sob encomenda' : '1 unidade'}</Text>
+                <Text style={styles.specLabel}>Quantidade Mínima</Text>
+                <Text style={styles.specValue}>{isOrdered ? 'Sob encomenda' : `${minQty} ${selectedPackaging?.unit || unit || 'unidade'}`}</Text>
               </View>
+              {originProvince ? (
+                <View style={styles.specRow}>
+                  <Text style={styles.specLabel}>Origem / Colheita</Text>
+                  <Text style={styles.specValue}>{originProvince}{harvestYear ? ` (${harvestYear})` : ''}</Text>
+                </View>
+              ) : null}
               <View style={styles.specRow}>
                 <Text style={styles.specLabel}>Estado</Text>
                 <Text style={styles.specValue}>Novo</Text>
@@ -346,24 +554,30 @@ const ProductDetail = () => {
           </TouchableOpacity>
           <Text style={styles.qtyText}>{count}</Text>
           <TouchableOpacity 
-            style={[styles.qtyBtn, (count >= countInStock && !isOrdered) && styles.qtyBtnDisabled]} 
+            style={[styles.qtyBtn, (activeStock !== undefined && count >= activeStock && !isOrdered) && styles.qtyBtnDisabled]} 
             onPress={addItemToBasket}
-            disabled={count >= countInStock && !isOrdered}
+            disabled={activeStock !== undefined && count >= activeStock && !isOrdered}
           >
-            <Ionicons name="add" size={20} color={(count >= countInStock && !isOrdered) ? "#999" : "#333"} />
+            <Ionicons name="add" size={20} color={(activeStock !== undefined && count >= activeStock && !isOrdered) ? "#999" : "#333"} />
           </TouchableOpacity>
         </View>
 
         {/* Botão Adicionar ao Carrinho */}
+        {!isSellerOpen && (
+          <View style={{ backgroundColor: '#FEF2F2', borderRadius: 8, padding: 10, marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ionicons name="lock-closed-outline" size={16} color="#DC2626" />
+            <Text style={{ color: '#DC2626', fontWeight: '700', fontSize: 13 }}>Loja temporariamente fechada</Text>
+          </View>
+        )}
         <TouchableOpacity 
-          style={[styles.buyBtn, (countInStock === 0 && !isOrdered) && styles.buyBtnDisabled]} 
+          style={[styles.buyBtn, ((activeStock === 0 && !isOrdered) || !isSellerOpen) && styles.buyBtnDisabled]} 
           onPress={addItemToBasket}
-          disabled={countInStock === 0 && !isOrdered}
+          disabled={(activeStock === 0 && !isOrdered) || !isSellerOpen}
         >
           <Text style={styles.buyBtnText}>Adicionar ao Carrinho</Text>
           {count > 0 && (
             <Text style={styles.buyBtnSubText}>
-              Total: {((onSale ? discount : price) * count).toFixed(2)} MT
+              Total: {(activePrice * count).toFixed(2)} MT
             </Text>
           )}
         </TouchableOpacity>

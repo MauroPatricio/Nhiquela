@@ -1,16 +1,19 @@
-﻿// paymentRouterEmola.js
+// paymentRouterEmola.js
 
 import express from 'express';
 import axios from 'axios';
 import Payment from '../models/PaymentModel.js';
+import Order from '../models/OrderModel.js';
 import expressAsyncHandler from 'express-async-handler';
+import { isAuth, isAdmin } from '../utils.js';
 
 const paymentRouterEmola = express.Router();
 
-const AUTH_URL = 'https://testewallet.vitae-erp.co.mz/api/nhiquela+/token/auth';
-const PUSH_USSD_URL = 'https://testewallet.vitae-erp.co.mz/api/nhiquela+/push-ussd';
-const DISBURSE_URL = 'https://testewallet.vitae-erp.co.mz/api/nhiquela+/disbursement-b2c';
-const BALANCE_URL = 'https://testewallet.vitae-erp.co.mz/api/nhiquela+/balance';
+const EMOLA_BASE_URL = process.env.EMOLA_BASE_URL || 'https://testewallet.vitae-erp.co.mz/api/nhiquela+';
+const AUTH_URL = `${EMOLA_BASE_URL}/token/auth`;
+const PUSH_USSD_URL = `${EMOLA_BASE_URL}/push-ussd`;
+const DISBURSE_URL = `${EMOLA_BASE_URL}/disbursement-b2c`;
+const BALANCE_URL = `${EMOLA_BASE_URL}/balance`;
 
 let bearerToken = null;
 
@@ -18,9 +21,9 @@ let bearerToken = null;
 async function getAuthToken() {
   try {
     const response = await axios.post(AUTH_URL, {
-      nhiquela_email: 'nhiquela+@nhiquela.co.mz',
-      userkey: '67e3dfa4-d15d-493c-a4eb-acca952f8c4e',
-      uId: 'UID-68639a29d89c4',
+      nhiquela_email: process.env.EMOLA_EMAIL || '',
+      userkey: process.env.EMOLA_USER_KEY || '',
+      uId: process.env.EMOLA_UID || '',
     });
     bearerToken = response.data.token || response.data.access_token;
     return bearerToken;
@@ -43,7 +46,7 @@ async function ensureToken(req, res, next) {
 }
 
 // Enviar solicita��o de pagamento via Push USSD
-paymentRouterEmola.post('/pay', ensureToken, expressAsyncHandler(async (req, res) => {
+paymentRouterEmola.post('/pay', isAuth, ensureToken, expressAsyncHandler(async (req, res) => {
   const { phone, amount, orderId } = req.body;
 
   if (!phone || !amount || !orderId) {
@@ -75,6 +78,9 @@ paymentRouterEmola.post('/pay', ensureToken, expressAsyncHandler(async (req, res
       code: response.data.code || transId,
       description: 'Pagamento via Emola',
       transation: transId,
+      transaction: transId,
+      status: 'pending',
+      orderId,
       conversationId: response.data.conversationId || 'N/A',
       reference: refNo,
       paid: false,
@@ -94,7 +100,7 @@ paymentRouterEmola.post('/pay', ensureToken, expressAsyncHandler(async (req, res
 }));
 
 // Verificar saldo
-paymentRouterEmola.get('/balance', ensureToken, expressAsyncHandler(async (req, res) => {
+paymentRouterEmola.get('/balance', isAuth, isAdmin, ensureToken, expressAsyncHandler(async (req, res) => {
   try {
     const response = await axios.get(BALANCE_URL, {
       headers: {
@@ -108,7 +114,7 @@ paymentRouterEmola.get('/balance', ensureToken, expressAsyncHandler(async (req, 
 }));
 
 // Fazer disbursement (pagamento ao fornecedor)
-paymentRouterEmola.post('/disburse', ensureToken, expressAsyncHandler(async (req, res) => {
+paymentRouterEmola.post('/disburse', isAuth, isAdmin, ensureToken, expressAsyncHandler(async (req, res) => {
   const { phone, amount, orderId } = req.body;
 
   if (!phone || !amount || !orderId) {
@@ -165,6 +171,11 @@ paymentRouterEmola.post('/webhook', expressAsyncHandler(async (req, res) => {
       payment.status = 'Sucesso';
       payment.transaction = transId || payment.transaction;
       await payment.save();
+      if (payment.orderId) {
+        await Order.findByIdAndUpdate(payment.orderId, {
+          $set: { isPaid: true, paidAt: new Date() },
+        });
+      }
       console.log(`? Pagamento E-Mola ${reference} confirmado com sucesso!`);
     } else {
       payment.paid = false;

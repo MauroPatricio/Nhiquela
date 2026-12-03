@@ -36,6 +36,8 @@ export default function LoginScreen({ navigation }: any) {
   const [tempUserData, setTempUserData] = useState<any>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordChangeLoading, setPasswordChangeLoading] = useState(false);
 
   const authContext = useAuth();
@@ -47,7 +49,17 @@ export default function LoginScreen({ navigation }: any) {
     if (!showAnalysisModal || !authContext?.user?._id) return;
 
     const handleStatusUpdated = (data: any) => {
-      const nowApproved = data.status === 'Disponível' || data.status === 'Em Entrega';
+      const nowApproved =
+        data.isApproved === true ||
+        data.status === 'Disponível' ||
+        data.status === 'Em Entrega' ||
+        data.status === 'ONLINE' ||
+        data.status === 'OFFLINE' ||
+        data.status === 'Online' ||
+        data.status === 'Ativo' ||
+        data.status === 'ACTIVE' ||
+        data.availability === 'active' ||
+        data.availability === 'paused';
       if (nowApproved) {
         setShowAnalysisModal(false);
       }
@@ -109,7 +121,18 @@ export default function LoginScreen({ navigation }: any) {
       const conformance = userData.deliveryman?.register_conformance;
       const driverStatus = userData.status;
 
-      const isApproved = conformance === "CONFORMANCE" || driverStatus === "Disponível" || driverStatus === "Em Entrega";
+      const isApproved =
+        conformance === "CONFORMANCE" ||
+        driverStatus === "Disponível" ||
+        driverStatus === "Em Entrega" ||
+        driverStatus === "ONLINE" ||
+        driverStatus === "OFFLINE" ||
+        driverStatus === "Online" ||
+        driverStatus === "Ativo" ||
+        driverStatus === "ACTIVE" ||
+        userData?.availability === "active" ||
+        userData?.availability === "paused" ||
+        userData?.isApproved === true;
       const isRejected = conformance === "INCONFORMANCE" || driverStatus === "Inativo";
 
       if (isApproved) {
@@ -198,7 +221,7 @@ export default function LoginScreen({ navigation }: any) {
               <MaterialCommunityIcons name="tow-truck" size={40} color="#7F00FF" />
               <MaterialCommunityIcons name="truck-fast" size={40} color="#7F00FF" />
               <MaterialCommunityIcons name="car-pickup" size={40} color="#7F00FF" />
-              <MaterialCommunityIcons name="motorbike" size={40} color="#7F00FF" />
+              <MaterialCommunityIcons name="steering" size={40} color="#7F00FF" />
             </View>
           </View>
 
@@ -342,12 +365,12 @@ export default function LoginScreen({ navigation }: any) {
                 <TextInput
                   style={styles.input}
                   placeholder="Nova Palavra-passe"
-                  secureTextEntry={!showPassword}
+                  secureTextEntry={!showNewPassword}
                   value={newPassword}
                   onChangeText={setNewPassword}
                 />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={{padding: 5}}>
-                  <MaterialCommunityIcons name={showPassword ? "eye-off-outline" : "eye-outline"} size={24} color="#6B7280" />
+                <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)} style={{padding: 5}}>
+                  <MaterialCommunityIcons name={showNewPassword ? "eye-off-outline" : "eye-outline"} size={24} color="#6B7280" />
                 </TouchableOpacity>
               </View>
 
@@ -356,10 +379,13 @@ export default function LoginScreen({ navigation }: any) {
                 <TextInput
                   style={styles.input}
                   placeholder="Confirmar Nova Palavra-passe"
-                  secureTextEntry={!showPassword}
+                  secureTextEntry={!showConfirmPassword}
                   value={confirmNewPassword}
                   onChangeText={setConfirmNewPassword}
                 />
+                <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={{padding: 5}}>
+                  <MaterialCommunityIcons name={showConfirmPassword ? "eye-off-outline" : "eye-outline"} size={24} color="#6B7280" />
+                </TouchableOpacity>
               </View>
 
               <TouchableOpacity 

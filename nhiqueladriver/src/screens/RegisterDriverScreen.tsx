@@ -53,16 +53,27 @@ interface DriverForm {
 }
 
 
+const DEFAULT_COLORS = [
+    { label: "Branco", value: "branco" },
+    { label: "Preto", value: "preto" },
+    { label: "Prata", value: "prata" },
+    { label: "Cinza", value: "cinza" },
+    { label: "Vermelho", value: "vermelho" },
+    { label: "Azul", value: "azul" },
+    { label: "Amarelo", value: "amarelo" },
+    { label: "Verde", value: "verde" },
+];
+
 export default function RegisterDriverScreen({ navigation }: any) {
     const [step, setStep] = useState(0);
     const fadeAnim = useRef(new Animated.Value(1)).current;
     const [subcategories, setSubcategories] = useState<{ label: string, value: string, pricingMode?: string, description?: string }[]>([]);
-    const [colorOptions, setColorOptions] = useState<{ label: string, value: string }[]>([]);
+    const [colorOptions, setColorOptions] = useState<{ label: string, value: string }[]>(DEFAULT_COLORS);
 
     useEffect(() => {
         const fetchSubcategoriesAndColors = async () => {
+            // Fetch subcategories
             try {
-                // Fetch subcategories
                 const data = await getProviderSubcategories();
                 const filtered = data.filter((item: any) => {
                     const typeName = item.providerTypeId?.name?.toLowerCase() || '';
@@ -78,16 +89,24 @@ export default function RegisterDriverScreen({ navigation }: any) {
                     vehicleTypes: item.vehicleTypes ? item.vehicleTypes.map((v: any) => v.name).join(', ') : ''
                 }));
                 setSubcategories(formatted);
-                
-                // Fetch colors
-                const colorsData = await getVehicleColors();
-                const colorsFormatted = colorsData.map((color: any) => ({
-                    label: color.name,
-                    value: color.name.toLowerCase()
-                }));
-                setColorOptions(colorsFormatted);
             } catch (error) {
-                console.error("Failed to fetch data", error);
+                console.error("Failed to fetch subcategories", error);
+            }
+            
+            // Fetch colors
+            try {
+                const colorsData = await getVehicleColors();
+                if (colorsData && Array.isArray(colorsData)) {
+                    const colorsFormatted = colorsData.map((color: any) => ({
+                        label: color.name,
+                        value: color.name.toLowerCase()
+                    }));
+                    if (colorsFormatted.length > 0) {
+                        setColorOptions(colorsFormatted);
+                    }
+                }
+            } catch (error) {
+                console.error("Failed to fetch vehicle colors", error);
             }
         };
         fetchSubcategoriesAndColors();
@@ -174,7 +193,13 @@ export default function RegisterDriverScreen({ navigation }: any) {
     const validateStep0 = () => {
         const newErrors: Record<string, string> = {};
         if (!form.photo) newErrors.photo = 'Obrigatório';
-        if (!form.name) newErrors.name = 'Obrigatório';
+        if (!form.name) {
+          newErrors.name = 'Obrigatório';
+        } else if (form.name.includes('@')) {
+          newErrors.name = 'O nome não pode ser um email';
+        } else if (/\d/.test(form.name)) {
+          newErrors.name = 'O nome não pode conter números';
+        }
         if (form.phoneNumber.length < 9) newErrors.phoneNumber = 'Número muito curto';
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!form.email) {
@@ -203,7 +228,6 @@ export default function RegisterDriverScreen({ navigation }: any) {
         if (!form.document_back) newErrors.document_back = 'Obrigatório';
         if (!form.license_front) newErrors.license_front = 'Obrigatório';
         if (!form.license_back) newErrors.license_back = 'Obrigatório';
-        if (!form.Proof_of_Address) newErrors.Proof_of_Address = 'Obrigatório';
         if (Object.keys(newErrors).length > 0) {
             setErrors(prev => ({ ...prev, ...newErrors }));
             showMessage({ message: "As fotos dos documentos pessoais são obrigatórias", type: "warning" });
@@ -221,8 +245,6 @@ export default function RegisterDriverScreen({ navigation }: any) {
         if (!form.vihicle_picture_front) newErrors.vihicle_picture_front = 'Obrigatório';
         if (!form.vihicle_picture_back) newErrors.vihicle_picture_back = 'Obrigatório';
         if (!form.vihicle_logbook) newErrors.vihicle_logbook = 'Obrigatório';
-        if (!form.vihicle_inspection) newErrors.vihicle_inspection = 'Obrigatório';
-        if (!form.vihicle_Insurance) newErrors.vihicle_Insurance = 'Obrigatório';
         if (Object.keys(newErrors).length > 0) {
             setErrors(prev => ({ ...prev, ...newErrors }));
             showMessage({ message: "Preencha todos os dados e documentos do veículo", type: "warning" });
@@ -437,10 +459,7 @@ export default function RegisterDriverScreen({ navigation }: any) {
                                     />
                                 </View>
                             </View>
-                            {/* Preferências de Transferência */}
-                            <Text style={[styles.sectionTitle, {marginTop: 15, marginBottom: 15}]}>Preferências de Transferência (Opcional)</Text>
-                            {renderInput("Número M-Pesa", "mPesaNumber", "phone-portrait-outline", { placeholder: "Ex: 84...", keyboardType: "phone-pad" })}
-                            {renderInput("Número e-Mola", "eMolaNumber", "phone-portrait-outline", { placeholder: "Ex: 86...", keyboardType: "phone-pad" })}
+
                         </View>
                     )}
 
@@ -453,9 +472,7 @@ export default function RegisterDriverScreen({ navigation }: any) {
                                 {renderGridImageUpload("BI ou Passaporte (Frente) *", "document_front", "passport")}
                                 {renderGridImageUpload("BI ou Passaporte (Verso) *", "document_back", "passport")}
                             </View>
-                            <View style={{ marginTop: 10, marginBottom: 20 }}>
-                                {renderImageUpload("Comprovativo de Morada *", "Proof_of_Address", "home-map-marker")}
-                            </View>
+
                         </View>
                     )}
 
@@ -500,7 +517,7 @@ export default function RegisterDriverScreen({ navigation }: any) {
                             <Text style={styles.sectionTitle}>Fotografias da Viatura</Text>
                             <Text style={{fontSize: 12, color: '#6B7280', marginBottom: 10}}>Atenção: A matrícula deve estar visível em ambas as fotos.</Text>
                             <View style={styles.gridContainer}>
-                                {renderGridImageUpload("Foto da Viatura *", "vihicle_picture", "car")}
+                                {renderGridImageUpload("Foto Lateral da Viatura *", "vihicle_picture", "car")}
                                 {renderGridImageUpload("Frente (C/ Matrícula) *", "vihicle_picture_front", "car-arrow-right")}
                                 {renderGridImageUpload("Trás (C/ Matrícula) *", "vihicle_picture_back", "car-arrow-left")}
                             </View>
@@ -508,8 +525,6 @@ export default function RegisterDriverScreen({ navigation }: any) {
                             <Text style={styles.sectionTitle}>Documentos da Viatura</Text>
                             <View style={styles.gridContainer}>
                                 {renderGridImageUpload("Livrete *", "vihicle_logbook", "file-document-outline")}
-                                {renderGridImageUpload("Inspeção *", "vihicle_inspection", "car-cog")}
-                                {renderGridImageUpload("Seguros *", "vihicle_Insurance", "shield-car")}
                             </View>
                         </View>
                     )}

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { View, StyleSheet, Alert, ActivityIndicator, Text, TouchableOpacity, Modal, Linking, Image } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import TripMap from "../components/TripMap";
 import TripControls from "../components/TripControls";
 import { getCurrentLocation, updateDeliverymanLocation } from "../services/driverLocationService";
@@ -11,6 +12,8 @@ import { showMessage } from "react-native-flash-message";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { API_BASE_URL } from '../api/apiConfig';
+import websocketService from "../services/websocketService";
+import { showAlert, showConfirm } from '../utils/webCompat';
 
 // 🔥 LOCALIZAÇÃO FALLBACK (caso não consiga obter a real)
 const FALLBACK_LOCATION = {
@@ -20,9 +23,10 @@ const FALLBACK_LOCATION = {
 
 const getImageUrl = (path?: string) => {
   if (!path) return null;
-  if (path.startsWith('http') || path.startsWith('data:image')) return path;
+  const normalizedPath = path.replace(/\\/g, '/');
+  if (normalizedPath.startsWith('http') || normalizedPath.startsWith('data:image')) return normalizedPath;
   const baseUrl = API_BASE_URL.replace('/api', '');
-  return path.startsWith('/') ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
+  return normalizedPath.startsWith('/') ? `${baseUrl}${normalizedPath}` : `${baseUrl}/${normalizedPath}`;
 };
 
 export default function MapScreen({ route, navigation }: any) {
@@ -86,7 +90,17 @@ export default function MapScreen({ route, navigation }: any) {
             console.log("Erro ao capturar GPS para socket", err);
           }
         }, 10000);
-  
+        
+        socket.on('order_updated', async (data) => {
+          if (data && (data._id === orderId || data.id === orderId)) {
+            const status = data.status || "";
+            if (status === 'Entregue' || status === 'Finalizado' || status === 'Concluído' || status === 'Cancelado' || status === 'Motorista indisponível' || data.isCanceled || data.deleted) {
+              await AsyncStorage.removeItem("acceptedTrip");
+              navigation.navigate('Home');
+            }
+          }
+        });
+
       } catch (error) {
         console.error("Erro ao iniciar atualização automática da localização:", error);
       }
@@ -100,22 +114,38 @@ export default function MapScreen({ route, navigation }: any) {
     };
   }, []);
   
-
-  useEffect(() => {
-    const loadTripData = async () => {
-      try {
-        setLoading(true);
-
-        // 🔥 Obter localização atual com fallback PRIMEIRO
+  useFocusEffect(
+    useCallback(() => {
+      const loadTripData = async () => {
         try {
-          const location = await getCurrentLocation();
+          setLoading(true);
+
+        // 🔥 Acelerar carregamento usando a última localização conhecida (Instantâneo)
+        try {
+          const lastLocation = await Location.getLastKnownPositionAsync();
+          if (lastLocation) {
+            setCurrentLocation({
+              latitude: lastLocation.coords.latitude,
+              longitude: lastLocation.coords.longitude,
+              latitudeDelta: 0.01,
+              longitudeDelta: 0.01,
+              accuracy: lastLocation.coords.accuracy,
+            });
+            setLocationError(null);
+          } else {
+            setCurrentLocation(FALLBACK_LOCATION);
+          }
+        } catch (err) {
+          setCurrentLocation(FALLBACK_LOCATION);
+        }
+
+        // 🔥 Disparar a busca de alta precisão em background sem bloquear o render
+        getCurrentLocation().then(location => {
           setCurrentLocation(location);
           setLocationError(null);
-        } catch (locationError: any) {
-          console.warn("âš ï¸ Não foi possível obter localização, usando fallback:", locationError.message);
-          setCurrentLocation(FALLBACK_LOCATION);
-          setLocationError(locationError.message);
-        }
+        }).catch(err => {
+          console.warn("Falha no GPS de alta precisão em background", err.message);
+        });
 
         let storedTripString = await AsyncStorage.getItem("acceptedTrip");
         let storedTrip = null;
@@ -139,9 +169,9 @@ export default function MapScreen({ route, navigation }: any) {
         // 🔥 Definir destino baseado no stepStatus
         if (storedTrip) {  
           if (storedTrip.stepStatus === 4) {
-            // STEP 4 â†’ destino = local do VENDEDOR/COLETA (originLocation ou seller)
-            const vendorLat = Number(storedTrip.originalData?.originLocation?.latitude || storedTrip.originalData?.seller?.location?.lat || storedTrip.originalData?.seller?.latitude || storedTrip.originalData?.originDetails?.lat || storedTrip.originalData?.latitude);
-            const vendorLng = Number(storedTrip.originalData?.originLocation?.longitude || storedTrip.originalData?.seller?.location?.lng || storedTrip.originalData?.seller?.longitude || storedTrip.originalData?.originDetails?.lng || storedTrip.originalData?.longitude);
+            // STEP 4 → destino = local do VENDEDOR/COLETA (originLocation ou seller)
+            const vendorLat = Number(storedTrip.originLat || storedTrip.originalData?.originLocation?.latitude || storedTrip.originalData?.seller?.location?.lat || storedTrip.originalData?.seller?.latitude || storedTrip.originalData?.originDetails?.lat || storedTrip.originalData?.latitude);
+            const vendorLng = Number(storedTrip.originLng || storedTrip.originalData?.originLocation?.longitude || storedTrip.originalData?.seller?.location?.lng || storedTrip.originalData?.seller?.longitude || storedTrip.originalData?.originDetails?.lng || storedTrip.originalData?.longitude);
   
             if (vendorLat && vendorLng) {
               const vendorLocation = {
@@ -155,7 +185,7 @@ export default function MapScreen({ route, navigation }: any) {
             }
   
           } else if (storedTrip.stepStatus === 5) {
-            // STEP 5 â†’ destino = local do CLIENTE (destinationLocation ou deliveryAddress)
+            // STEP 5 → destino = local do CLIENTE (destinationLocation ou deliveryAddress)
             const clientLat = Number(storedTrip.originalData?.destinationDetails?.lat || storedTrip.originalData?.destinationLocation?.latitude || storedTrip.originalData?.deliveryAddress?.latitude || storedTrip.originalData?.latitude);
             const clientLng = Number(storedTrip.originalData?.destinationDetails?.lng || storedTrip.originalData?.destinationLocation?.longitude || storedTrip.originalData?.deliveryAddress?.longitude || storedTrip.originalData?.longitude);
   
@@ -197,7 +227,138 @@ export default function MapScreen({ route, navigation }: any) {
     };
   
     loadTripData();
-  }, []);
+  }, [route.params])
+  );
+
+  // 🔥 LISTENER PARA ATUALIZAÇÕES DO BACKEND (CANCELAMENTO / ENTREGUE)
+  useEffect(() => {
+    const handleOrderCancelled = async (data: any) => {
+      await AsyncStorage.removeItem("acceptedTrip");
+      setTripData(null);
+      setShowNoLocationModal(false);
+      Alert.alert("Viagem Cancelada", "O cliente cancelou esta viagem.");
+      navigation.navigate('Home');
+    };
+
+    const handleOrderUpdated = async (data: any) => {
+      // O backend pode enviar os dados diretamente ou dentro de { order: data }
+      const order = data?.order || data;
+      
+      if (order) {
+        const orderId = order._id || order.id;
+        const currentTripId = tripData?.id;
+        
+        if (!currentTripId || orderId === currentTripId || String(orderId) === String(currentTripId)) {
+          const status = order.status || "";
+          const isTerminalStatus = (
+            status === 'Entregue' || 
+            status === 'Finalizado' || 
+            status === 'Concluído' || 
+            status === 'Concluido' || 
+            status === 'Cancelado' || 
+            status === 'Recusado' ||
+            status === 'Motorista indisponível' || 
+            order.isCanceled || 
+            order.deleted ||
+            order.stepStatus >= 7
+          );
+
+          if (isTerminalStatus) {
+            await AsyncStorage.removeItem("acceptedTrip");
+            setTripData(null);
+            setShowNoLocationModal(false);
+            
+            if (status === 'Cancelado' || order.isCanceled) {
+               Alert.alert("Viagem Cancelada", "Esta viagem foi cancelada pelo cliente.");
+            }
+            
+            navigation.navigate('Home');
+          }
+        }
+      }
+    };
+
+    websocketService.on('order_cancelled', handleOrderCancelled);
+    websocketService.on('order_updated', handleOrderUpdated);
+    websocketService.on('service_released', handleOrderCancelled);
+
+    return () => {
+      websocketService.off('order_cancelled');
+      websocketService.off('order_updated');
+      websocketService.off('service_released');
+    };
+  }, [tripData, navigation]);
+
+  // 🔥 POLLING DE VERIFICAÇÃO EM TEMPO REAL DO ESTADO DA VIAGEM
+  useEffect(() => {
+    let pollingInterval: any = null;
+
+    const checkLiveTripStatus = async () => {
+      try {
+        const storedTripString = await AsyncStorage.getItem("acceptedTrip");
+        if (!storedTripString) return;
+
+        const storedTrip = JSON.parse(storedTripString);
+        if (!storedTrip?.id) return;
+
+        const token = await AsyncStorage.getItem("authToken");
+        const baseUrl = API_BASE_URL;
+
+        let res = await fetch(`${baseUrl}/request-services/${storedTrip.id}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
+
+        if (!res.ok) {
+          res = await fetch(`${baseUrl}/orders/${storedTrip.id}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+          });
+        }
+
+        if (res.ok) {
+          const liveOrder = await res.json();
+          const orderData = liveOrder.order || liveOrder;
+          const status = orderData.status || "";
+
+          const isCancelled = (
+            status === 'Cancelado' ||
+            status === 'Recusado' ||
+            status === 'Finalizado' ||
+            status === 'Entregue' ||
+            status === 'Concluído' ||
+            status === 'Concluido' ||
+            status === 'Motorista indisponível' ||
+            orderData.isCanceled ||
+            orderData.deleted ||
+            orderData.stepStatus >= 7
+          );
+
+          if (isCancelled) {
+            await AsyncStorage.removeItem("acceptedTrip");
+            setTripData(null);
+            setShowNoLocationModal(false);
+            if (status === 'Cancelado' || orderData.isCanceled) {
+              Alert.alert("Viagem Cancelada", "Esta viagem foi cancelada pelo cliente.");
+            }
+            navigation.navigate('Home');
+          }
+        } else if (res.status === 404) {
+          await AsyncStorage.removeItem("acceptedTrip");
+          setTripData(null);
+          setShowNoLocationModal(false);
+          navigation.navigate('Home');
+        }
+      } catch (err) {
+        console.log("Erro no polling de verificação da viagem:", err);
+      }
+    };
+
+    checkLiveTripStatus();
+    pollingInterval = setInterval(checkLiveTripStatus, 3500);
+
+    return () => {
+      if (pollingInterval) clearInterval(pollingInterval);
+    };
+  }, [navigation]);
   
   // 🔥 FUNÇÃO startTrip ATUALIZADA
   const startTrip = async (trip: any) => {
@@ -220,7 +381,8 @@ export default function MapScreen({ route, navigation }: any) {
           accuracy: Location.Accuracy.High
         });
 
-        await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/orders/${trip.id}/deliveryman-location`, {
+        const normalizedApiBase = API_BASE_URL.replace(/\/$/, '');
+        await fetch(`${normalizedApiBase}/orders/${trip.id}/deliveryman-location`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -288,37 +450,31 @@ export default function MapScreen({ route, navigation }: any) {
     } else {
       Alert.alert("Viagem cancelada", "Você cancelou a viagem.");
       AsyncStorage.removeItem("acceptedTrip");
-      navigation.goBack();
+      navigation.navigate('Home');
     }
   };
 
   const handleNoShow = () => {
-    Alert.alert(
+    showConfirm(
       "Confirmar Cancelamento",
       "Tem certeza de que o cliente não compareceu? A viagem será cancelada.",
-      [
-        { text: "Não", style: "cancel" },
-        { 
-          text: "Sim", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const tripId = tripData?.id || tripData?._id;
-              if (tripId) {
-                const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
-                await cancelNoShowOrder(tripId, isRequestService);
-              }
-              await AsyncStorage.removeItem("acceptedTrip");
-              setTripData(null);
-              Alert.alert("Sucesso", "Viagem cancelada por não comparecimento.");
-              navigation.goBack();
-            } catch (error) {
-              console.error("Erro ao cancelar:", error);
-              Alert.alert("Erro", "Não foi possível cancelar a viagem.");
-            }
+      async () => {
+        try {
+          const tripId = tripData?.id || tripData?._id;
+          if (tripId) {
+            const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
+            await cancelNoShowOrder(tripId, isRequestService);
           }
+          await AsyncStorage.removeItem("acceptedTrip");
+          setTripData(null);
+          showAlert("Sucesso", "Viagem cancelada por não comparecimento.");
+          navigation.navigate('Home');
+        } catch (error) {
+          console.error("Erro ao cancelar:", error);
+          showAlert("Erro", "Não foi possível cancelar a viagem.");
         }
-      ]
+      },
+      "Sim"
     );
   };
 
@@ -396,31 +552,49 @@ export default function MapScreen({ route, navigation }: any) {
       return;
     }
 
-    Alert.alert(
+    showConfirm(
       "Concluir Serviço",
       "Tem a certeza que deseja confirmar a entrega e concluir este serviço?",
-      [
-        { text: "Cancelar", style: "cancel" },
-        { 
-          text: "Confirmar", 
-          onPress: async () => {
+      async () => {
+        try {
+          const tripId = tripData?.id || tripData?._id;
+          if (tripId) {
+            const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
+            await finalizeOrder(tripId, isRequestService);
+            setTripData(prev => prev ? { ...prev, stepStatus: 7 } : null);
+
             try {
-              const tripId = tripData?.id || tripData?._id;
-              if (tripId) {
-                const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
-                await finalizeOrder(tripId, isRequestService);
-                // Atualiza o estado local para parar o cronómetro no TripMap (que apenas conta em 4, 5, ou 6)
-                setTripData(prev => prev ? { ...prev, stepStatus: 7 } : null);
+              const token = await AsyncStorage.getItem('authToken');
+              if (token) {
+                fetch(`${API_BASE_URL}/drivers/availability`, {
+                  method: 'PUT',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                  },
+                  body: JSON.stringify({ availability: 'paused' })
+                }).catch(err => console.log('Erro ao alterar disponibilidade para offline:', err));
               }
-              await AsyncStorage.removeItem("acceptedTrip");
-              setShowFinishSuccessModal(true);
-            } catch(err) {
-              console.warn(err);
-              Alert.alert("Erro", "Falha ao tentar finalizar a viagem.");
+
+              const userStr = await AsyncStorage.getItem('@app:user');
+              if (userStr) {
+                const u = JSON.parse(userStr);
+                u.availability = 'paused';
+                u.isOnline = false;
+                await AsyncStorage.setItem('@app:user', JSON.stringify(u));
+              }
+            } catch (e) {
+              console.log('Erro ao atualizar disponibilidade local:', e);
             }
           }
+          await AsyncStorage.removeItem("acceptedTrip");
+          setShowFinishSuccessModal(true);
+        } catch (err) {
+          console.warn(err);
+          showAlert("Erro", "Falha ao tentar finalizar a viagem.");
         }
-      ]
+      },
+      "Confirmar"
     );
   };
 
@@ -431,7 +605,7 @@ export default function MapScreen({ route, navigation }: any) {
       setCurrentLocation(location);
       setLocationError(null);
     } catch (error: any) {
-      console.error("âŒ Falha ao tentar obter localização novamente:", error.message);
+      console.error("❌ Falha ao tentar obter localização novamente:", error.message);
       setLocationError(error.message);
     } finally {
       setLoading(false);
@@ -462,7 +636,7 @@ export default function MapScreen({ route, navigation }: any) {
         </TouchableOpacity>
         <TouchableOpacity 
           style={styles.backButton}
-          onPress={() => navigation.goBack()}
+          onPress={() => navigation.navigate('Home')}
         >
           <Text style={styles.backText}>Voltar</Text>
         </TouchableOpacity>
@@ -476,7 +650,7 @@ export default function MapScreen({ route, navigation }: any) {
       {locationError && (
         <View style={styles.warningBanner}>
           <Text style={styles.warningText}>
-            âš ï¸ Usando localização aproximada: {locationError}
+            ⚠️ Usando localização aproximada: {locationError}
           </Text>
           <TouchableOpacity onPress={handleRetryLocation}>
             <Text style={styles.retryLinkText}>Tentar novamente</Text>
@@ -501,7 +675,7 @@ export default function MapScreen({ route, navigation }: any) {
           setRouteDrawn(true);
           setCanFinishTrip(true);
         }}
-        shouldDrawRoute={tripData?.stepStatus === 4 || tripData?.stepStatus === 5}
+        shouldDrawRoute={tripData?.stepStatus === 4 || tripData?.stepStatus === 5 || tripData?.stepStatus === 6}
         tripData={tripData}
         onStartTrip={startTrip}
         onCancelTrip={handleCancelTrip}
@@ -525,14 +699,14 @@ export default function MapScreen({ route, navigation }: any) {
           {showInfoCard && (
             <>
               <View style={styles.infoRow}>
-                {tripData.passengerImage ? (
-                  <Image source={{ uri: getImageUrl(tripData.passengerImage) || tripData.passengerImage }} style={{ width: 44, height: 44, borderRadius: 22 }} />
+                {(tripData.passengerImage || tripData.originalData?.user?.profileImage || tripData.originalData?.user?.photo) ? (
+                  <Image source={{ uri: getImageUrl(tripData.passengerImage || tripData.originalData?.user?.profileImage || tripData.originalData?.user?.photo) || '' }} style={{ width: 44, height: 44, borderRadius: 22 }} />
                 ) : (
                   <Ionicons name="person-circle" size={44} color="#3B82F6" />
                 )}
                 <View style={{ flex: 1, marginLeft: 10 }}>
-                  <Text style={{ fontSize: 16, fontWeight: '700', color: '#1E293B' }}>{tripData.passenger || 'Cliente'}</Text>
-                  <Text style={{ fontSize: 14, color: '#64748B' }}>{tripData.passengerPhone || 'Telefone não disponível'}</Text>
+                  <Text style={{ fontSize: 16, fontWeight: '700', color: '#1E293B' }}>{tripData.passengerName || tripData.passenger || tripData.originalData?.user?.name || tripData.originalData?.name || 'Cliente'}</Text>
+                  {/* <Text style={{ fontSize: 14, color: '#64748B' }}>{tripData.passengerPhone || 'Telefone não disponível'}</Text> */}
                   {tripData.serviceMotive && (
                     <Text style={{ fontSize: 13, color: '#3B82F6', marginTop: 2, fontWeight: '500' }}>
                       Motivo: {tripData.serviceMotive}
@@ -540,19 +714,6 @@ export default function MapScreen({ route, navigation }: any) {
                   )}
                 </View>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <TouchableOpacity 
-                    style={[styles.callButton, { backgroundColor: '#8a2be2' }]}
-                    onPress={() => {
-                      navigation.navigate('TripChat', { 
-                        tripId: tripData.id || tripData._id,
-                        passenger: tripData.passenger,
-                        passengerImage: tripData.passengerImage,
-                        serviceMotive: tripData.serviceMotive || tripData.goodType || 'Serviço Padrão'
-                      });
-                    }}
-                  >
-                    <Ionicons name="chatbubble-ellipses" size={18} color="#FFF" />
-                  </TouchableOpacity>
                   
                   {tripData.passengerPhone && tripData.passengerPhone !== "Não disponível" && (
                     <TouchableOpacity 
@@ -574,13 +735,25 @@ export default function MapScreen({ route, navigation }: any) {
                   <Ionicons name="location" size={16} color="#3B82F6" style={{ marginTop: 2, marginRight: 8 }} />
                   <Text style={{ fontSize: 13, color: '#475569', flex: 1 }}>
                     <Text style={{ fontWeight: '600' }}>Recolha: </Text>
-                    {tripData.pickup || 'Não especificada'}
+                    {tripData.pickup || tripData.originalData?.originDetails?.address || tripData.originalData?.origin || 'Não especificada'}
                   </Text>
                 </View>
+
+                {/* 🔥 PARAGENS INTERMEDIÁRIAS */}
+                {tripData.stops && tripData.stops.map((stop: any, index: number) => (
+                  <View key={stop._id || index} style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+                    <Ionicons name="radio-button-on" size={16} color="#A855F7" style={{ marginTop: 2, marginRight: 8 }} />
+                    <Text style={{ fontSize: 13, color: '#475569', flex: 1 }}>
+                      <Text style={{ fontWeight: '600' }}>Paragem #{index + 1}: </Text>
+                      {stop.address || stop.recipientName || `Paragem ${index + 1}`}
+                    </Text>
+                  </View>
+                ))}
+
                 <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
                   <Ionicons name="flag" size={16} color="#10B981" style={{ marginTop: 2, marginRight: 8 }} />
                   <Text style={{ fontSize: 13, color: '#475569', flex: 1 }}>
-                    <Text style={{ fontWeight: '600' }}>Destino: </Text>
+                    <Text style={{ fontWeight: '600' }}>Destino Final: </Text>
                     {tripData.destination || 'Não especificado'}
                   </Text>
                 </View>
@@ -611,17 +784,27 @@ export default function MapScreen({ route, navigation }: any) {
       )}
 
       {/* 🔥 CONTROLES DA VIAGEM (CANCELAR / FINALIZAR) NO MAPA */}
-      {(tripData?.stepStatus === 5 || tripData?.stepStatus === 6) && (
+      {(tripData?.stepStatus === 5) && (
+          <TripControls
+            onCancelTrip={handleCancelTrip}
+            onFinishTrip={handleFinishTrip}
+            canFinishTrip={canFinishTrip}
+            routeDrawn={routeDrawn}
+            isWaitingClient={false}
+          />
+        )}
+      
+      {(tripData?.stepStatus === 6) && (
         <TripControls
           onCancelTrip={handleCancelTrip}
-          onFinishTrip={tripData?.stepStatus === 5 ? handleFinishTrip : completeService}
+          onFinishTrip={completeService}
           canFinishTrip={canFinishTrip}
           routeDrawn={routeDrawn}
-          isWaitingClient={tripData?.stepStatus === 6}
+          isWaitingClient={true}
         />
       )}
 
-      {/* 🔥 MODAL PREMIUM â€” VIAGEM INICIADA COM SUCESSO */}
+      {/* 🔥 MODAL PREMIUM — VIAGEM INICIADA COM SUCESSO */}
       <Modal
         visible={showTripStartedModal}
         transparent={true}
@@ -633,7 +816,7 @@ export default function MapScreen({ route, navigation }: any) {
               <Ionicons name="compass-outline" size={44} color="#059669" />
             </View>
             
-            <Text style={styles.premiumModalTitle}>Viagem Iniciada! ðŸš€</Text>
+            <Text style={styles.premiumModalTitle}>Viagem Iniciada! 🚀</Text>
             
             <Text style={styles.premiumModalMessage}>
               A rota para a entrega foi traçada com sucesso. Conduza com cuidado e respeite as regras de trânsito.
@@ -657,7 +840,7 @@ export default function MapScreen({ route, navigation }: any) {
         </View>
       </Modal>
 
-      {/* ðŸš« MODAL PREMIUM â€” LOCALIZAÇÃO INDISPONÍVEL */}
+      {/* 🚫 MODAL PREMIUM — LOCALIZAÇÃO INDISPONÍVEL */}
       <Modal
         visible={showNoLocationModal}
         transparent={true}
@@ -679,7 +862,13 @@ export default function MapScreen({ route, navigation }: any) {
             <TouchableOpacity 
               style={styles.premiumWarningConfirmButton}
               activeOpacity={0.85}
-              onPress={() => setShowNoLocationModal(false)}
+              onPress={async () => {
+                setShowNoLocationModal(false);
+                const storedTripString = await AsyncStorage.getItem("acceptedTrip");
+                if (!storedTripString || !tripData) {
+                  navigation.navigate('Home');
+                }
+              }}
             >
               <LinearGradient
                 colors={['#F59E0B', '#D97706']}
@@ -694,7 +883,7 @@ export default function MapScreen({ route, navigation }: any) {
         </View>
       </Modal>
 
-      {/* ðŸ MODAL PREMIUM â€” CONFIRMAR ENTREGA */}
+      {/* 🚩 MODAL PREMIUM — CONFIRMAR ENTREGA */}
       <Modal
         visible={showFinishConfirmationModal}
         transparent={true}
@@ -741,7 +930,7 @@ export default function MapScreen({ route, navigation }: any) {
         </View>
       </Modal>
 
-      {/* âš ï¸ MODAL PREMIUM â€” NÃO PODE FINALIZAR */}
+      {/* ⚠️ MODAL PREMIUM — NÃO PODE FINALIZAR */}
       <Modal
         visible={showCannotFinishModal}
         transparent={true}
@@ -830,6 +1019,24 @@ export default function MapScreen({ route, navigation }: any) {
           </View>
         </View>
       </Modal>
+      {/* 🔥 MODAL BLOQUEADOR QUANDO MOTORISTA CHEGA AO DESTINO */}
+      <Modal
+        visible={tripData?.stepStatus === 6}
+        transparent={true}
+        animationType="slide"
+      >
+        <View style={{ flex: 1, backgroundColor: '#7F00FF', justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+           <Ionicons name="location" size={80} color="#FFF" style={{ marginBottom: 24 }} />
+           <Text style={{ color: '#FFF', fontSize: 28, fontWeight: 'bold', textAlign: 'center', marginBottom: 16 }}>
+             Você chegou ao destino!
+           </Text>
+           <Text style={{ color: '#FFF', fontSize: 18, textAlign: 'center', lineHeight: 28, opacity: 0.9 }}>
+             Aguarde a confirmação da recepção do cliente para se libertar deste pedido e receber mais pedidos.
+           </Text>
+           <ActivityIndicator size="large" color="#FFF" style={{ marginTop: 40 }} />
+        </View>
+      </Modal>
+
     </View>
   );
 }

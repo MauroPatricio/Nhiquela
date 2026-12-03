@@ -10,7 +10,7 @@ const orderSchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      require: true,
+      required: true,
     },
     sellers: [
       {
@@ -21,7 +21,7 @@ const orderSchema = new mongoose.Schema(
     orderItems: [
       {
         slug: { type: String },
-        quantity: { type: String },
+        quantity: { type: Number, default: 1, min: 0.01 },
         seller: { type: String },
         image: { type: String },
         images: [String],
@@ -62,23 +62,32 @@ const orderSchema = new mongoose.Schema(
         origin: { type: String },
         destination: { type: String },
 
+        packagingOption: {
+          name: { type: String }, // ex: "Saco de 50 kg"
+          unit: { type: String },
+          weightKg: { type: Number },
+          price: { type: Number },
+        },
+        unit: { type: String }, // kg, saco, tonelada, etc.
         product: {
           type: mongoose.Schema.Types.ObjectId,
           ref: 'Product',
-          require: true,
+          required: true,
         },
       },
     ],
     deliveryAddress: {
-      fullName: { type: String, require: false },
-      city: { type: String, require: false },
-      address: { type: String, require: false },
-      referenceAddress: { type: String, require: false },
+      fullName: { type: String, required: false },
+      city: { type: String, required: false },
+      address: { type: String, required: false },
+      referenceAddress: { type: String, required: false },
       phoneNumber: { type: String },
-      alternativePhoneNumber: { type: String }
+      alternativePhoneNumber: { type: String },
+      lat: { type: Number },
+      lng: { type: Number }
     },
     deliveryman: {
-      id: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
+      id: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       photo: { type: String },
       name: { type: String },
       phoneNumber: { type: Number },
@@ -124,6 +133,7 @@ const orderSchema = new mongoose.Schema(
     arrivalLatitude: { type: Number },
     arrivalLongitude: { type: Number },
     paymentMethod: { type: String, require: true },
+    paymentProof: { type: String },
     paymentResult: {
       id: String,
       status: String,
@@ -157,7 +167,23 @@ const orderSchema = new mongoose.Schema(
     isDeletedByRequester: { type: Boolean, default: false },
     isSupplierPaid: { type: Boolean, default: false },
     isDeliverPaid: { type: Boolean, default: false },
+    isCommissionProcessed: { type: Boolean, default: false },
     isUserWantDelivery: { type: Boolean, default: false },
+    isExternalDelivery: { type: Boolean, default: false },
+
+    // 🔥 CAMPOS PARA PEDIDOS DIGITAIS
+    isDigitalOrder: { type: Boolean, default: false },
+    digitalRecipientEmail: { type: String, default: '' },
+    digitalRecipientPhone: { type: String, default: '' },
+    digitalDeliveredItems: [
+      {
+        productId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },
+        productName: { type: String },
+        key: { type: String },
+        digitalInstructions: { type: String },
+        deliveredAt: { type: Date, default: Date.now }
+      }
+    ],
 
     // Intelligent Dispatch Fields
     isSearching: { type: Boolean, default: false },
@@ -165,11 +191,83 @@ const orderSchema = new mongoose.Schema(
     contactedDrivers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     lastDispatchTime: { type: Date },
     priorityLevel: { type: String, enum: ['normal', 'alta'], default: 'normal' },
+
+    // Transporte & Dispatch Inteligente
+    transportType: { type: String },
+    transportTypeId: { type: mongoose.Schema.Types.ObjectId, ref: 'VehicleType' },
+    requestServiceId: { type: mongoose.Schema.Types.ObjectId, ref: 'RequestService' }, // Referência à viagem do motorista
+
+    // Trajeto do pedido (origem = loja, destino = cliente)
+    origin: { type: String },
+    destination: { type: String },
+    originDetails: {
+      address: { type: String },
+      lat: { type: Number },
+      lng: { type: Number },
+    },
+    destinationDetails: {
+      address: { type: String },
+      lat: { type: Number },
+      lng: { type: Number },
+    },
+
+    // Fotos do veículo
+    vehiclePhotos: {
+      front: { type: String },
+      rear: { type: String },
+      leftSide: { type: String },
+      rightSide: { type: String }
+    },
+
+    // Negociação de Valor
+    basePrice: { type: Number },
+    finalAgreedPrice: { type: Number },
+    negotiationState: {
+      type: String,
+      enum: ['NONE', 'NEGOTIATING', 'PENDING_CUSTOMER', 'PENDING_PROVIDER', 'ACCEPTED', 'REJECTED', 'EXPIRED'],
+      default: 'NONE'
+    },
+    negotiationRoundCount: { type: Number, default: 0 },
+    maxNegotiationRounds: { type: Number, default: 3 },
+    negotiationHistory: [
+      {
+        proposedBy: { type: String, enum: ['PROVIDER', 'CUSTOMER'] },
+        amount: { type: Number, required: true },
+        note: { type: String },
+        status: { type: String, enum: ['PROPOSED', 'ACCEPTED', 'REJECTED'] },
+        timestamp: { type: Date, default: Date.now }
+      }
+    ],
   },
   {
     timestamps: true,
   }
 );
+
+orderSchema.post('save', async function(doc) {
+  const isCanceled = ['Cancelado', 'Rejeitado'].includes(doc.status) || doc.isCanceled === true;
+  const isCompleted = ['Entregue', 'Finalizado'].includes(doc.status) || doc.isDelivered;
+
+  if (isCanceled && doc.isCommissionProcessed) {
+    try {
+      const { reverseSellerOrderFinancials } = await import('../services/walletService.js');
+      reverseSellerOrderFinancials(doc._id).catch(err => {
+        console.error('[Mongoose Hook] Erro ao estornar financeiro do fornecedor:', err.message);
+      });
+    } catch (err) {
+      console.error('[Mongoose Hook] Erro ao carregar walletService para estorno:', err.message);
+    }
+  } else if (isCompleted && !doc.isCommissionProcessed) {
+    try {
+      const { processSellerOrderFinancials } = await import('../services/walletService.js');
+      processSellerOrderFinancials(doc._id).catch(err => {
+        console.error('[Mongoose Hook] Erro ao processar financeiro do fornecedor:', err.message);
+      });
+    } catch (err) {
+      console.error('[Mongoose Hook] Erro ao carregar walletService:', err.message);
+    }
+  }
+});
 
 const Order = mongoose.models.Order || mongoose.model('Order', orderSchema);
 

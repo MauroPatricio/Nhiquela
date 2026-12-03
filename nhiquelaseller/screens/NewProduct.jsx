@@ -2,12 +2,14 @@ import { showMessage } from "react-native-flash-message";
 import React, { useEffect, useState } from 'react';
 import { 
   View, Text, TextInput, TouchableOpacity, ScrollView, StyleSheet, Image, 
-  RefreshControl, KeyboardAvoidingView, Platform, TouchableWithoutFeedback, 
-  Keyboard, ActivityIndicator, StatusBar
+  RefreshControl, Platform, TouchableWithoutFeedback, 
+  Keyboard, ActivityIndicator, StatusBar, Modal, FlatList
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { Formik } from 'formik';
 import api from '../hooks/createConnectionApi';
+import { appendFileToFormData } from '../utils/webCompat';
 import { Picker } from '@react-native-picker/picker';
 import Toast from 'react-native-toast-message';
 import * as Yup from 'yup';
@@ -15,16 +17,80 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SIZES, RADIUS, SHADOWS } from '../constants/theme';
+
+const PremiumSelect = ({ icon, label, selectedValue, onValueChange, items, error }) => {
+  const [modalVisible, setModalVisible] = useState(false);
+  const selectedItem = items.find(i => String(i.value) === String(selectedValue));
+
+  return (
+    <View style={{ width: '100%', marginBottom: 16 }}>
+      <TouchableOpacity 
+        style={[{ flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.surfaceCard || '#fafafa', borderWidth: 1, borderColor: COLORS.borderLight || '#e0e0e0', borderRadius: RADIUS.md, paddingHorizontal: 16, height: 56, ...SHADOWS.sm }, error && { borderColor: '#d32f2f' }]} 
+        onPress={() => setModalVisible(true)}
+        activeOpacity={0.7}
+      >
+        <Ionicons name={icon} size={20} color={COLORS.primary} style={{ marginRight: 12, opacity: 0.8 }} />
+        <Text style={{ flex: 1, color: selectedItem && selectedItem.value !== "" ? COLORS.text : '#9e9e9e', fontSize: 14 }}>
+          {selectedItem && selectedItem.value !== "" ? selectedItem.label : label}
+        </Text>
+        <Ionicons name="chevron-down" size={20} color={'#9e9e9e'} />
+      </TouchableOpacity>
+
+      {modalVisible && (
+        <Modal visible={modalVisible} animationType="fade" transparent={true} onRequestClose={() => setModalVisible(false)}>
+          <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 }} activeOpacity={1} onPress={() => setModalVisible(false)}>
+            <TouchableOpacity activeOpacity={1} style={{ backgroundColor: '#fff', borderRadius: 24, padding: 20, maxHeight: '70%', elevation: 5 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15 }}>
+                <Text style={{ fontSize: 18, fontWeight: '700', color: COLORS.text }}>{label}</Text>
+                <TouchableOpacity onPress={() => setModalVisible(false)}>
+                  <Ionicons name="close-circle" size={28} color={'#e0e0e0'} />
+                </TouchableOpacity>
+              </View>
+              <FlatList
+                data={items}
+                keyExtractor={(item, index) => String(item.value) + index}
+                showsVerticalScrollIndicator={false}
+                renderItem={({ item }) => {
+                  const isSelected = String(selectedValue) === String(item.value);
+                  return (
+                    <TouchableOpacity
+                      style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 15, paddingHorizontal: 15, borderRadius: 12, marginBottom: 8, borderWidth: 1, borderColor: isSelected ? COLORS.primary : '#f5f5f5' }, isSelected && { backgroundColor: COLORS.primaryLight ? COLORS.primaryLight + '15' : '#e0f2f1' }]}
+                      onPress={() => { onValueChange(item.value); setModalVisible(false); }}
+                    >
+                      <Text style={[{ fontSize: 16, color: COLORS.text, fontWeight: isSelected ? '700' : '500' }, isSelected && { color: COLORS.primary }]}>{item.label}</Text>
+                      {isSelected && <Ionicons name="checkmark-circle" size={24} color={COLORS.primary} />}
+                    </TouchableOpacity>
+                  );
+                }}
+              />
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </Modal>
+      )}
+    </View>
+  );
+};
 
 const validationSchema = Yup.object().shape({
   nome: Yup.string().required('Nome (PT) é obrigatório'),
-  name: Yup.string().required('Nome (EN) é obrigatório'),
+  name: Yup.string().optional(),
   image: Yup.string().required('A imagem é obrigatória'),
   price: Yup.number().required('O preço é obrigatório'),
   category: Yup.string().required('A categoria é obrigatória'),
-  province: Yup.string().required('A província é obrigatória'),
-  brand: Yup.string().required('A marca/sabor é obrigatória'),
+  productType: Yup.string(),
+  isAgricultural: Yup.boolean(),
+  province: Yup.string().when('productType', {
+    is: 'DIGITAL',
+    then: (schema) => schema.optional().nullable(),
+    otherwise: (schema) => schema.required('A província é obrigatória'),
+  }),
+  brand: Yup.string().when('isAgricultural', {
+    is: true,
+    then: (schema) => schema.optional(),
+    otherwise: (schema) => schema.required('A marca/sabor é obrigatória'),
+  }),
   countInStock: Yup.number().required('Quantidade é obrigatória'),
 });
 
@@ -33,12 +99,16 @@ const NewProduct = () => {
   const route = useRoute();
   
   const [editingProduct, setEditingProduct] = useState(null);
+  const [userData, setUserData] = useState(null);
+  const [timerEndDate, setTimerEndDate] = useState(null);
+  const [timeRemaining, setTimeRemaining] = useState(0);
+  const [showNotifyBtn, setShowNotifyBtn] = useState(false);
+  const [isNotifying, setIsNotifying] = useState(false);
   const [provinces, setProvinces] = useState([]);
   const [categories, setCategories] = useState([]);
   const [colors, setColors] = useState([]);
   const [sizes, setSizes] = useState([]);
   
-  const [userData, setUserData] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -57,25 +127,116 @@ const NewProduct = () => {
   // Estados locais dos campos do formulário
   const [name, setName] = useState('');
   const [nome, setNome] = useState('');
+  const [productType, setProductType] = useState('PHYSICAL');
+  const [digitalInstructions, setDigitalInstructions] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState('');
   const [province, setProvince] = useState('');
   const [brand, setBrand] = useState('');
   const [description, setDescription] = useState('');
   const [countInStock, setCountInStock] = useState('');
+  const [isAgricultural, setIsAgricultural] = useState(false);
+  const [unit, setUnit] = useState('kg');
+  const [minOrderQuantity, setMinOrderQuantity] = useState('1');
+  const [allowDecimalQuantity, setAllowDecimalQuantity] = useState(false);
+  const [originProvince, setOriginProvince] = useState('');
+  const [harvestYear, setHarvestYear] = useState(String(new Date().getFullYear()));
+  const [packagingOptions, setPackagingOptions] = useState([]);
 
   // 1. Carregar Sessão
   useEffect(() => {
     const loadUserData = async () => {
       try {
         const storedUser = await AsyncStorage.getItem('userData');
-        if (storedUser) setUserData(JSON.parse(storedUser));
+        if (storedUser) {
+          let parsed = JSON.parse(storedUser);
+          
+          // Refresh user profile quietly to check if approval status changed
+          try {
+            const { data } = await api.get(`/users/${parsed._id}`, {
+              headers: { authorization: `Bearer ${parsed.token}` }
+            });
+            if (data && (data.isApproved !== parsed.isApproved || data.status !== parsed.status)) {
+               parsed = { ...parsed, isApproved: data.isApproved, status: data.status };
+               await AsyncStorage.setItem('userData', JSON.stringify(parsed));
+            }
+          } catch (apiErr) {
+            console.log('Erro ao actualizar perfil no NewProduct:', apiErr);
+          }
+          
+          setUserData(parsed);
+          
+          if (!parsed.isApproved) {
+            const storedEnd = await AsyncStorage.getItem('@approval_timer_end');
+            if (storedEnd) {
+              const end = parseInt(storedEnd, 10);
+              if (Date.now() < end) {
+                setTimerEndDate(end);
+                setShowNotifyBtn(false);
+              } else {
+                setShowNotifyBtn(true);
+              }
+            } else {
+              const end = Date.now() + 3600000;
+              await AsyncStorage.setItem('@approval_timer_end', end.toString());
+              setTimerEndDate(end);
+              setShowNotifyBtn(false);
+            }
+          }
+        }
       } catch (error) {
         console.error('Erro ao carregar sessão:', error);
       }
     };
     loadUserData();
   }, []);
+
+  useEffect(() => {
+    if (!timerEndDate || showNotifyBtn) return;
+    const interval = setInterval(() => {
+      const now = Date.now();
+      if (now >= timerEndDate) {
+        clearInterval(interval);
+        setShowNotifyBtn(true);
+        setTimeRemaining(0);
+      } else {
+        setTimeRemaining(Math.floor((timerEndDate - now) / 1000));
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timerEndDate, showNotifyBtn]);
+
+  const handleNotifyAdmin = async () => {
+    setIsNotifying(true);
+    try {
+      await api.post('/users/notify-approval', {}, {
+        headers: { authorization: `Bearer ${userData?.token}` }
+      });
+      showMessage({
+        message: 'Sucesso',
+        description: 'A administração foi notificada com sucesso.',
+        type: 'success',
+      });
+      const end = Date.now() + 900000;
+      await AsyncStorage.setItem('@approval_timer_end', end.toString());
+      setTimerEndDate(end);
+      setShowNotifyBtn(false);
+    } catch (error) {
+      showMessage({
+        message: 'Erro',
+        description: 'Não foi possível notificar a administração.',
+        type: 'danger',
+      });
+    } finally {
+      setIsNotifying(false);
+    }
+  };
+
+  const formatTime = (seconds) => {
+    const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+    const s = (seconds % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
 
   // 2. Carregar Dados de Dropdowns
   useEffect(() => {
@@ -114,6 +275,8 @@ const NewProduct = () => {
     if (editingProduct) {
       setNome(editingProduct.nome || '');
       setName(editingProduct.name || '');
+      setProductType(editingProduct.productType || 'PHYSICAL');
+      setDigitalInstructions(editingProduct.digitalInstructions || '');
       setPrice(editingProduct.price?.toString() || '');
       setCategory(editingProduct.category?._id || '');
       setProvince(editingProduct.province?._id || '');
@@ -123,11 +286,20 @@ const NewProduct = () => {
       setImage(editingProduct.image || null);
       setSelectedColors(editingProduct.color || []);
       setSelectedSizes(editingProduct.size || []);
+      setIsAgricultural(Boolean(editingProduct.isAgricultural));
+      setUnit(editingProduct.unit || 'kg');
+      setMinOrderQuantity(String(editingProduct.minOrderQuantity || 1));
+      setAllowDecimalQuantity(Boolean(editingProduct.allowDecimalQuantity));
+      setOriginProvince(editingProduct.originProvince || '');
+      setHarvestYear(String(editingProduct.harvestYear || new Date().getFullYear()));
+      setPackagingOptions(Array.isArray(editingProduct.packagingOptions) ? editingProduct.packagingOptions : []);
     }
   }, [editingProduct]);
 
   const resetLocalState = () => {
     setEditingProduct(null);
+    setProductType('PHYSICAL');
+    setDigitalInstructions('');
     setSelectedColors([]);
     setSelectedSizes([]);
     setImage(null);
@@ -139,6 +311,13 @@ const NewProduct = () => {
     setBrand('');
     setDescription('');
     setCountInStock('');
+    setIsAgricultural(false);
+    setUnit('kg');
+    setMinOrderQuantity('1');
+    setAllowDecimalQuantity(false);
+    setOriginProvince('');
+    setHarvestYear(String(new Date().getFullYear()));
+    setPackagingOptions([]);
   };
 
   const handleImagePicker = async (setFieldValue) => {
@@ -162,10 +341,10 @@ const NewProduct = () => {
 
       try {
         const formData = new FormData();
-        const fileName = uri.split('/').pop();
-        const fileType = fileName.split('.').pop();
-        
-        formData.append('file', {
+        const fileName = uri.split('/').pop() || `product_${Date.now()}.jpg`;
+        const fileType = fileName.includes('.') ? fileName.split('.').pop() : 'jpg';
+
+        await appendFileToFormData(formData, 'file', {
           uri: Platform.OS === 'ios' ? uri.replace('file://', '') : uri,
           name: fileName,
           type: `image/${fileType}`,
@@ -218,24 +397,49 @@ const NewProduct = () => {
   const handleSubmit = async (values, { resetForm }) => {
     if (!userData) return;
 
-    if (selectedColors.length === 0) {
+    const effectiveAgri = Boolean(values.isAgricultural || isAgricultural);
+
+    if (!effectiveAgri && selectedColors.length === 0) {
       setErrorColor('Adicione as cores disponíveis');
       Toast.show({ type: 'error', text1: 'Faltam Cores', text2: 'Adicione pelo menos uma cor.' });
       return;
     }
-    if (selectedSizes.length === 0) {
+    if (!effectiveAgri && selectedSizes.length === 0) {
       setErrorSize('Adicione os tamanhos disponíveis');
       Toast.show({ type: 'error', text1: 'Faltam Tamanhos', text2: 'Adicione pelo menos um tamanho.' });
       return;
     }
 
+    const cleanPackaging = Array.isArray(packagingOptions)
+      ? packagingOptions
+          .filter(p => p.name && Number(p.price) > 0)
+          .map((p, idx) => ({
+            name: String(p.name).trim(),
+            unit: p.unit || unit || 'kg',
+            weightKg: Number(p.weightKg || 1),
+            price: Number(p.price || 0),
+            stock: Number(p.stock || 0),
+            isDefault: idx === 0,
+          }))
+      : [];
+
     setIsSubmitting(true);
     try {
       const payload = {
         ...values,
+        name: (values.name || '').trim() || (values.nome || '').trim(),
+        brand: (values.brand || '').trim() || (effectiveAgri ? 'Produção Local' : 'Genérico'),
+        province: (values.province && values.province.trim() !== '') ? values.province : null,
         color: selectedColors,
         size: selectedSizes,
-        isSellerOpen: userData?.seller?.openstore || false
+        isSellerOpen: userData?.seller?.openstore || false,
+        isAgricultural: effectiveAgri,
+        unit: unit || 'kg',
+        minOrderQuantity: Number(minOrderQuantity || 1),
+        allowDecimalQuantity: Boolean(allowDecimalQuantity),
+        originProvince: originProvince.trim(),
+        harvestYear: harvestYear ? Number(harvestYear) : undefined,
+        packagingOptions: cleanPackaging,
       };
 
       const headers = { Authorization: `Bearer ${userData.token}` };
@@ -252,7 +456,7 @@ const NewProduct = () => {
         }, { headers }).catch(e => console.log('Erro broadcast:', e.message));
 
         Toast.show({ type: 'success', text1: 'Sucesso', text2: 'Produto atualizado!' });
-        navigation.navigate('ProductListSeller');
+        navigation.navigate('ProductListSeller', { updatedProduct: response.data.product, timestamp: Date.now() });
       } else {
         const response = await api.post('products/', payload, { headers });
 
@@ -267,7 +471,7 @@ const NewProduct = () => {
         
         resetForm();
         resetLocalState();
-        navigation.navigate('ProductListSeller');
+        navigation.navigate('ProductListSeller', { newProduct: response.data.product, timestamp: Date.now() });
       }
     } catch (error) {
       const errorMessage = error.response?.data?.error || error.response?.data?.message || 'Erro ao guardar o produto.';
@@ -277,18 +481,20 @@ const NewProduct = () => {
     }
   };
 
-  const renderInput = (icon, placeholder, value, onChangeText, onBlur, error, keyboardType = 'default') => (
+  const renderInput = (icon, placeholder, value, onChangeText, onBlur, error, keyboardType = 'default', isTextArea = false) => (
     <View style={styles.inputGroup}>
-      <View style={[styles.inputWrapper, error && { borderColor: COLORS.error }]}>
-        <Ionicons name={icon} size={20} color={COLORS.textMuted} style={styles.inputIcon} />
+      <View style={[styles.inputWrapper, error && { borderColor: COLORS.error }, isTextArea && { height: 120, alignItems: 'flex-start', paddingTop: 12 }]}>
+        <Ionicons name={icon} size={20} color={COLORS.textMuted} style={[styles.inputIcon, isTextArea && { marginTop: 4 }]} />
         <TextInput
-          style={styles.input}
+          style={[styles.input, isTextArea && { height: 100, textAlignVertical: 'top' }]}
           placeholder={placeholder}
           placeholderTextColor={COLORS.textMuted}
           value={value}
           onChangeText={onChangeText}
           onBlur={onBlur}
           keyboardType={keyboardType}
+          multiline={isTextArea}
+          numberOfLines={isTextArea ? 4 : 1}
         />
       </View>
       {error && <Text style={styles.errorText}>{error}</Text>}
@@ -308,11 +514,15 @@ const NewProduct = () => {
         <View style={{ width: 38 }} />
       </View>
 
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          
-          <ScrollView 
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <KeyboardAwareScrollView 
+            style={{ flex: 1 }}
             contentContainerStyle={styles.scrollContent}
+            enableOnAndroid={true}
+            keyboardOpeningTime={0}
+            extraHeight={100}
+            showsVerticalScrollIndicator={false}
+            nestedScrollEnabled={true}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />}
           >
 
@@ -322,6 +532,8 @@ const NewProduct = () => {
                 initialValues={{
                   nome: nome,
                   name: name,
+                  productType: productType,
+                  digitalInstructions: digitalInstructions,
                   image: image || '',
                   price: price,
                   category: category,
@@ -329,11 +541,12 @@ const NewProduct = () => {
                   brand: brand,
                   countInStock: countInStock,
                   description: description,
+                  isAgricultural: isAgricultural,
                   onSale: editingProduct?.onSale || false,
                   onSalePercentage: editingProduct?.onSalePercentage || 0,
-                  orderPeriod: editingProduct?.orderPeriod || 0,
+                  orderPeriod: editingProduct?.orderPeriod || '',
                   isGuaranteed: editingProduct?.isGuaranteed || false,
-                  guaranteedPeriod: editingProduct?.guaranteedPeriod || 0,
+                  guaranteedPeriod: editingProduct?.guaranteedPeriod || '',
                   isOrdered: editingProduct?.isOrdered || false,
                 }}
                 validationSchema={validationSchema}
@@ -363,11 +576,97 @@ const NewProduct = () => {
                       {touched.image && errors.image && <Text style={styles.errorTextCenter}>{errors.image}</Text>}
                     </View>
 
+                    {/* Tipo de Produto (Físico vs Digital) */}
+                    <Text style={styles.sectionTitle}>Tipo de Produto</Text>
+                    <View style={styles.productTypeContainer}>
+                      <TouchableOpacity
+                        style={[
+                          styles.productTypeTile,
+                          values.productType === 'PHYSICAL' && styles.productTypeTileActive
+                        ]}
+                        onPress={() => {
+                          setFieldValue('productType', 'PHYSICAL');
+                          setProductType('PHYSICAL');
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <View style={[styles.productTypeIconBg, values.productType === 'PHYSICAL' && styles.productTypeIconBgActive]}>
+                            <Ionicons
+                              name="cube-outline"
+                              size={18}
+                              color={values.productType === 'PHYSICAL' ? '#FFF' : COLORS.textMuted}
+                            />
+                          </View>
+                          <View style={{ marginLeft: 8, flex: 1 }}>
+                            <Text style={[styles.productTypeTitle, values.productType === 'PHYSICAL' && { color: COLORS.primary, fontWeight: '700' }]}>
+                              Físico
+                            </Text>
+                            <Text style={styles.productTypeSub}>Com entrega</Text>
+                          </View>
+                        </View>
+                        <View style={[styles.radioCircle, values.productType === 'PHYSICAL' && styles.radioCircleActive]}>
+                          {values.productType === 'PHYSICAL' && <View style={styles.radioInnerCircle} />}
+                        </View>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.productTypeTile,
+                          values.productType === 'DIGITAL' && styles.productTypeTileActive
+                        ]}
+                        onPress={() => {
+                          setFieldValue('productType', 'DIGITAL');
+                          setProductType('DIGITAL');
+                          setFieldValue('province', '');
+                          setProvince('');
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                          <View style={[styles.productTypeIconBg, values.productType === 'DIGITAL' && styles.productTypeIconBgActive]}>
+                            <Ionicons
+                              name="key-outline"
+                              size={18}
+                              color={values.productType === 'DIGITAL' ? '#FFF' : COLORS.textMuted}
+                            />
+                          </View>
+                          <View style={{ marginLeft: 8, flex: 1 }}>
+                            <Text style={[styles.productTypeTitle, values.productType === 'DIGITAL' && { color: COLORS.primary, fontWeight: '700' }]}>
+                              Digital
+                            </Text>
+                            <Text style={styles.productTypeSub}>Licença / Código</Text>
+                          </View>
+                        </View>
+                        <View style={[styles.radioCircle, values.productType === 'DIGITAL' && styles.radioCircleActive]}>
+                          {values.productType === 'DIGITAL' && <View style={styles.radioInnerCircle} />}
+                        </View>
+                      </TouchableOpacity>
+                    </View>
+
+                    {values.productType === 'DIGITAL' && (
+                      <View style={{ marginBottom: 12 }}>
+                        {renderInput(
+                          "information-circle-outline",
+                          "Instruções de resgate/ativação (opcional)",
+                          values.digitalInstructions,
+                          (t) => {
+                            setFieldValue('digitalInstructions', t);
+                            setDigitalInstructions(t);
+                          },
+                          handleBlur('digitalInstructions'),
+                          null,
+                          "default",
+                          true
+                        )}
+                      </View>
+                    )}
+
                     <Text style={styles.sectionTitle}>Informações Básicas</Text>
 
                     {renderInput("text-outline", "Nome do produto (PT) *", values.nome, (t) => { handleChange('nome')(t); setNome(t); }, handleBlur('nome'), touched.nome && errors.nome)}
                     {renderInput("text-outline", "Nome do produto (Inglês) *", values.name, (t) => { handleChange('name')(t); setName(t); }, handleBlur('name'), touched.name && errors.name)}
-                    {renderInput("information-circle-outline", "Descrição detalhada", values.description, (t) => { handleChange('description')(t); setDescription(t); }, handleBlur('description'), touched.description && errors.description)}
+                    {renderInput("information-circle-outline", "Descrição detalhada", values.description, (t) => { handleChange('description')(t); setDescription(t); }, handleBlur('description'), touched.description && errors.description, "default", true)}
                     
                     <View style={styles.rowGrid}>
                       <View style={{ flex: 1 }}>
@@ -382,85 +681,236 @@ const NewProduct = () => {
 
                     <Text style={styles.sectionTitle}>Classificação e Filtros</Text>
 
-                    {/* Categoria */}
-                    <View style={styles.inputGroup}>
-                      <View style={[styles.pickerContainer, touched.category && errors.category && { borderColor: COLORS.error }]}>
-                        <Picker
-                          selectedValue={values.category}
-                          onValueChange={(val) => { setFieldValue('category', val); setCategory(val); }}
-                          style={styles.picker}
-                          dropdownIconColor={COLORS.text}
-                        >
-                          <Picker.Item label="Selecione a Categoria *" value="" color={COLORS.textMuted} />
-                          {categories.map(c => <Picker.Item key={c._id} label={c.nome} value={c._id} color="#000" />)}
-                        </Picker>
+                    <PremiumSelect
+                      icon="grid-outline"
+                      label="Selecione a Categoria *"
+                      selectedValue={values.category}
+                      onValueChange={(val) => { setFieldValue('category', val); setCategory(val); }}
+                      items={[
+                        { label: 'Selecione a Categoria *', value: '' },
+                        ...categories.map(c => ({ label: c.nome, value: c._id }))
+                      ]}
+                      error={touched.category && errors.category ? errors.category : null}
+                    />
+
+                    {values.productType === 'DIGITAL' ? (
+                      <View style={{ width: '100%', marginBottom: 16 }}>
+                        <View style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          backgroundColor: COLORS.surfaceCard || '#fafafa',
+                          borderWidth: 1,
+                          borderColor: COLORS.borderLight || '#e0e0e0',
+                          borderRadius: RADIUS.md || 12,
+                          paddingHorizontal: 16,
+                          height: 56,
+                          ...SHADOWS.sm
+                        }}>
+                          <Ionicons name="location-outline" size={20} color={COLORS.primary} style={{ marginRight: 12, opacity: 0.8 }} />
+                          <Text style={{ flex: 1, color: COLORS.text, fontSize: 14, fontWeight: '600' }}>
+                            Localização do Produto: Não aplicável
+                          </Text>
+                          <Ionicons name="lock-closed" size={18} color="#9e9e9e" />
+                        </View>
                       </View>
-                      {touched.category && errors.category && <Text style={styles.errorText}>{errors.category}</Text>}
+                    ) : (
+                      <PremiumSelect
+                        icon="location-outline"
+                        label="Localização do Produto *"
+                        selectedValue={values.province}
+                        onValueChange={(val) => { setFieldValue('province', val); setProvince(val); }}
+                        items={[
+                          { label: 'Localização do Produto *', value: '' },
+                          ...provinces.map(p => ({ label: p.name, value: p._id }))
+                        ]}
+                        error={touched.province && errors.province ? errors.province : null}
+                      />
+                    )}
+
+                    {/* Agrícola / Cereais */}
+                    <View style={styles.switchRow}>
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={styles.switchLabel}>🌾 Produto Agrícola / Cereal?</Text>
+                        <Text style={styles.switchSubLabel}>Venda por kg/saco/tonelada (sem exigir cores ou tamanhos)</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const next = !isAgricultural;
+                          setIsAgricultural(next);
+                          setFieldValue('isAgricultural', next);
+                        }}
+                        style={[styles.toggleBtn, isAgricultural && styles.toggleBtnActive]}
+                      >
+                        <Text style={[styles.toggleText, isAgricultural && styles.toggleTextActive]}>
+                          {isAgricultural ? 'SIM' : 'NÃO'}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
 
-                    {/* Provincia */}
-                    <View style={styles.inputGroup}>
-                      <View style={[styles.pickerContainer, touched.province && errors.province && { borderColor: COLORS.error }]}>
-                        <Picker
-                          selectedValue={values.province}
-                          onValueChange={(val) => { setFieldValue('province', val); setProvince(val); }}
-                          style={styles.picker}
-                          dropdownIconColor={COLORS.text}
-                        >
-                          <Picker.Item label="Localização do Produto *" value="" color={COLORS.textMuted} />
-                          {provinces.map(p => <Picker.Item key={p._id} label={p.name} value={p._id} color="#000" />)}
-                        </Picker>
+                    {isAgricultural && (
+                      <View style={{ backgroundColor: '#F0FDF4', padding: 14, borderRadius: 14, marginBottom: 16, borderWidth: 1, borderColor: '#BBF7D0' }}>
+                        <PremiumSelect
+                          icon="scale-outline"
+                          label="Unidade de Medida"
+                          selectedValue={unit}
+                          onValueChange={setUnit}
+                          items={[
+                            { label: 'Quilograma (kg)', value: 'kg' },
+                            { label: 'Saco', value: 'saco' },
+                            { label: 'Tonelada', value: 'tonelada' },
+                            { label: 'Lata', value: 'lata' },
+                            { label: 'Grama (g)', value: 'g' },
+                            { label: 'Unidade', value: 'unidade' },
+                          ]}
+                        />
+                        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.label}>Qtd. Mínima</Text>
+                            <TextInput
+                              style={[styles.input, { backgroundColor: '#FFF', paddingHorizontal: 12, borderRadius: 10, height: 44, borderWidth: 1, borderColor: '#D1FAE5' }]}
+                              value={minOrderQuantity}
+                              onChangeText={setMinOrderQuantity}
+                              keyboardType="numeric"
+                              placeholder="1"
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.label}>Ano Colheita</Text>
+                            <TextInput
+                              style={[styles.input, { backgroundColor: '#FFF', paddingHorizontal: 12, borderRadius: 10, height: 44, borderWidth: 1, borderColor: '#D1FAE5' }]}
+                              value={harvestYear}
+                              onChangeText={setHarvestYear}
+                              keyboardType="numeric"
+                              placeholder="2026"
+                            />
+                          </View>
+                        </View>
+                        <Text style={styles.label}>Província de Origem</Text>
+                        <TextInput
+                          style={[styles.input, { backgroundColor: '#FFF', paddingHorizontal: 12, borderRadius: 10, height: 44, borderWidth: 1, borderColor: '#D1FAE5', marginBottom: 10 }]}
+                          value={originProvince}
+                          onChangeText={setOriginProvince}
+                          placeholder="Ex: Zambézia, Tete, Gaza..."
+                        />
+
+                        <View style={styles.switchRow}>
+                          <Text style={styles.switchLabel}>Permitir quantidades decimais (ex: 2.5 kg)</Text>
+                          <TouchableOpacity
+                            onPress={() => setAllowDecimalQuantity(!allowDecimalQuantity)}
+                            style={[styles.toggleBtn, allowDecimalQuantity && styles.toggleBtnActive]}
+                          >
+                            <Text style={[styles.toggleText, allowDecimalQuantity && styles.toggleTextActive]}>
+                              {allowDecimalQuantity ? 'SIM' : 'NÃO'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 8 }}>
+                          <Text style={{ fontWeight: '700', color: '#166534' }}>Embalagens / Sacos</Text>
+                          <TouchableOpacity
+                            style={{ backgroundColor: '#16A34A', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                            onPress={() => setPackagingOptions([...packagingOptions, { name: 'Saco 50 kg', unit: 'saco', weightKg: 50, price: '', stock: '10' }])}
+                          >
+                            <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>+ Embalagem</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        {packagingOptions.map((pkg, idx) => (
+                          <View key={idx} style={{ backgroundColor: '#FFF', padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 1, borderColor: '#DCFCE7' }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                              <TextInput
+                                style={{ flex: 1, fontWeight: '700', borderBottomWidth: 1, borderColor: '#E5E7EB', paddingVertical: 4 }}
+                                placeholder="Ex: Saco 50 kg"
+                                value={pkg.name}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], name: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                              <TouchableOpacity onPress={() => setPackagingOptions(packagingOptions.filter((_, i) => i !== idx))} style={{ marginLeft: 10, justifyContent: 'center' }}>
+                                <Ionicons name="trash-outline" size={18} color="#DC2626" />
+                              </TouchableOpacity>
+                            </View>
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <TextInput
+                                style={{ flex: 1, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 8, height: 36 }}
+                                placeholder="Peso kg"
+                                keyboardType="numeric"
+                                value={String(pkg.weightKg || '')}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], weightKg: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                              <TextInput
+                                style={{ flex: 1, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 8, height: 36 }}
+                                placeholder="Preço MT"
+                                keyboardType="numeric"
+                                value={String(pkg.price || '')}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], price: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                              <TextInput
+                                style={{ flex: 1, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 8, height: 36 }}
+                                placeholder="Stock"
+                                keyboardType="numeric"
+                                value={String(pkg.stock ?? '')}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], stock: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                            </View>
+                          </View>
+                        ))}
                       </View>
-                      {touched.province && errors.province && <Text style={styles.errorText}>{errors.province}</Text>}
-                    </View>
+                    )}
 
                     {/* Cores */}
                     <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Cores Disponíveis *</Text>
-                      <View style={[styles.pickerContainer, errorColor && { borderColor: COLORS.error }]}>
-                        <Picker
-                          selectedValue=""
-                          onValueChange={(val) => handleColorSelect(val)}
-                          style={styles.picker}
-                          dropdownIconColor={COLORS.text}
-                        >
-                          <Picker.Item label="Adicionar uma cor" value="" color={COLORS.textMuted} />
-                          {colors.map(c => <Picker.Item key={c._id} label={c.nome} value={c} color="#000" />)}
-                        </Picker>
-                      </View>
-                      <View style={styles.chipRow}>
-                        {selectedColors.map(c => (
-                          <TouchableOpacity key={c._id} style={styles.chip} onPress={() => removeColor(c._id)}>
-                            <Text style={styles.chipText}>{c.nome}</Text>
-                            <Ionicons name="close-circle" size={16} color={COLORS.textSecondary} />
-                          </TouchableOpacity>
-                        ))}
-                      </View>
+                      <Text style={styles.label}>Cores Disponíveis {isAgricultural ? '(Opcional)' : '*'}</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
+                        {colors.map(c => {
+                          const isSelected = selectedColors.some(sc => sc._id === c._id);
+                          return (
+                            <TouchableOpacity
+                              key={c._id}
+                              style={[styles.optionPill, isSelected && styles.optionPillActive]}
+                              onPress={() => isSelected ? removeColor(c._id) : handleColorSelect(c)}
+                            >
+                              <Text style={[styles.optionPillText, isSelected && styles.optionPillTextActive]}>{c.nome}</Text>
+                              {isSelected && <Ionicons name="checkmark-circle" size={16} color={COLORS.primaryLight} style={{ marginLeft: 4 }} />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
                       {errorColor && <Text style={styles.errorText}>{errorColor}</Text>}
                     </View>
 
                     {/* Tamanhos */}
                     <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Tamanhos Disponíveis *</Text>
-                      <View style={[styles.pickerContainer, errorSize && { borderColor: COLORS.error }]}>
-                        <Picker
-                          selectedValue=""
-                          onValueChange={(val) => handleSizeSelect(val)}
-                          style={styles.picker}
-                          dropdownIconColor={COLORS.text}
-                        >
-                          <Picker.Item label="Adicionar um tamanho" value="" color={COLORS.textMuted} />
-                          {sizes.map(s => <Picker.Item key={s._id} label={s.nome} value={s} color="#000" />)}
-                        </Picker>
-                      </View>
-                      <View style={styles.chipRow}>
-                        {selectedSizes.map(s => (
-                          <TouchableOpacity key={s._id} style={styles.chip} onPress={() => removeSize(s._id)}>
-                            <Text style={styles.chipText}>{s.nome}</Text>
-                            <Ionicons name="close-circle" size={16} color={COLORS.textSecondary} />
-                          </TouchableOpacity>
-                        ))}
-                      </View>
+                      <Text style={styles.label}>Tamanhos Disponíveis {isAgricultural ? '(Opcional)' : '*'}</Text>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
+                        {sizes.map(s => {
+                          const isSelected = selectedSizes.some(ss => ss._id === s._id);
+                          return (
+                            <TouchableOpacity
+                              key={s._id}
+                              style={[styles.optionPill, isSelected && styles.optionPillActive]}
+                              onPress={() => isSelected ? removeSize(s._id) : handleSizeSelect(s)}
+                            >
+                              <Text style={[styles.optionPillText, isSelected && styles.optionPillTextActive]}>{s.nome}</Text>
+                              {isSelected && <Ionicons name="checkmark-circle" size={16} color={COLORS.primaryLight} style={{ marginLeft: 4 }} />}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
                       {errorSize && <Text style={styles.errorText}>{errorSize}</Text>}
                     </View>
 
@@ -484,19 +934,16 @@ const NewProduct = () => {
 
                     {values.onSale && (
                       <View style={styles.inputGroup}>
-                        <View style={styles.pickerContainer}>
-                          <Picker
-                            selectedValue={values.onSalePercentage}
-                            onValueChange={(val) => setFieldValue('onSalePercentage', val)}
-                            style={styles.picker}
-                            dropdownIconColor={COLORS.text}
-                          >
-                            <Picker.Item label="Desconto (%)" value={0} color={COLORS.textMuted} />
-                            {[10, 15, 20, 25, 30, 40, 50, 60, 70, 80].map(p => (
-                              <Picker.Item key={p} label={`${p}% OFF`} value={p} color="#000" />
-                            ))}
-                          </Picker>
-                        </View>
+                        <PremiumSelect
+                          icon="pricetag-outline"
+                          label="Desconto (%)"
+                          selectedValue={values.onSalePercentage}
+                          onValueChange={(val) => setFieldValue('onSalePercentage', val)}
+                          items={[
+                            { label: 'Desconto (%)', value: 0 },
+                            ...[10, 15, 20, 25, 30, 40, 50, 60, 70, 80].map(p => ({ label: `${p}% OFF`, value: p }))
+                          ]}
+                        />
                       </View>
                     )}
 
@@ -518,19 +965,16 @@ const NewProduct = () => {
 
                     {values.isOrdered && (
                       <View style={styles.inputGroup}>
-                        <View style={styles.pickerContainer}>
-                          <Picker
-                            selectedValue={values.orderPeriod}
-                            onValueChange={(val) => setFieldValue('orderPeriod', val)}
-                            style={styles.picker}
-                            dropdownIconColor={COLORS.text}
-                          >
-                            <Picker.Item label="Prazo de entrega" value="" color={COLORS.textMuted} />
-                            {['1 dia', '2 dias', '5 dias', '7 dias', '15 dias', '30 dias'].map(d => (
-                              <Picker.Item key={d} label={d} value={d} color="#000" />
-                            ))}
-                          </Picker>
-                        </View>
+                        <PremiumSelect
+                          icon="time-outline"
+                          label="Prazo de entrega"
+                          selectedValue={values.orderPeriod}
+                          onValueChange={(val) => setFieldValue('orderPeriod', val)}
+                          items={[
+                            { label: 'Prazo de entrega', value: '' },
+                            ...['1 dia', '2 dias', '5 dias', '7 dias', '15 dias', '30 dias'].map(d => ({ label: d, value: d }))
+                          ]}
+                        />
                       </View>
                     )}
 
@@ -552,19 +996,16 @@ const NewProduct = () => {
 
                     {values.isGuaranteed && (
                       <View style={styles.inputGroup}>
-                        <View style={styles.pickerContainer}>
-                          <Picker
-                            selectedValue={values.guaranteedPeriod}
-                            onValueChange={(val) => setFieldValue('guaranteedPeriod', val)}
-                            style={styles.picker}
-                            dropdownIconColor={COLORS.text}
-                          >
-                            <Picker.Item label="Período de garantia" value="" color={COLORS.textMuted} />
-                            {['1 mês', '3 meses', '6 meses', '12 meses'].map(m => (
-                              <Picker.Item key={m} label={m} value={m} color="#000" />
-                            ))}
-                          </Picker>
-                        </View>
+                        <PremiumSelect
+                          icon="shield-checkmark-outline"
+                          label="Período de garantia"
+                          selectedValue={values.guaranteedPeriod}
+                          onValueChange={(val) => setFieldValue('guaranteedPeriod', val)}
+                          items={[
+                            { label: 'Período de garantia', value: '' },
+                            ...['1 mês', '3 meses', '6 meses', '12 meses'].map(m => ({ label: m, value: m }))
+                          ]}
+                        />
                       </View>
                     )}
 
@@ -591,24 +1032,45 @@ const NewProduct = () => {
                 )}
               </Formik>
             ) : (
-              <View style={styles.notApprovedCard}>
-                <View style={styles.notApprovedIconBox}>
-                  <Ionicons name="time-outline" size={40} color={COLORS.warning} />
+              <LinearGradient
+                colors={['#1E1E1E', '#2D2D2D']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={[styles.notApprovedCard, { backgroundColor: 'transparent', borderColor: '#D4AF37', borderWidth: 1 }]}
+              >
+                <View style={[styles.notApprovedIconBox, { backgroundColor: 'rgba(212, 175, 55, 0.15)' }]}>
+                  <Ionicons name="shield-checkmark" size={44} color="#D4AF37" />
                 </View>
-                <Text style={styles.notApprovedTitle}>Conta em Análise</Text>
-                <Text style={styles.notApprovedText}>
-                  Para começar a publicar os seus produtos, precisamos de finalizar a ativação da sua conta de parceiro.
+                <Text style={[styles.notApprovedTitle, { color: '#D4AF37', letterSpacing: 0.5 }]}>Conta em Análise</Text>
+                <Text style={[styles.notApprovedText, { color: '#E0E0E0', opacity: 0.9 }]}>
+                  Para começar a publicar os seus produtos, precisamos de finalizar a ativação da sua conta de parceiro. A nossa equipa já está a rever os seus dados.
                 </Text>
                 <View style={styles.contactBox}>
-                  <Text style={styles.contactLabel}>Precisa de ajuda urgente?</Text>
-                  <Text style={styles.contactValue}>WhatsApp: 85 360 0036</Text>
-                  <Text style={styles.contactValue}>nhiquelaservicosconsultoria@gmail.com</Text>
+                  {showNotifyBtn ? (
+                    <TouchableOpacity 
+                      style={[styles.notifyBtn, isNotifying && { opacity: 0.7 }]} 
+                      onPress={handleNotifyAdmin}
+                      disabled={isNotifying}
+                    >
+                      {isNotifying ? (
+                        <ActivityIndicator color="#fff" />
+                      ) : (
+                        <Text style={styles.notifyBtnText}>Notificar Administração</Text>
+                      )}
+                    </TouchableOpacity>
+                  ) : (
+                    <View style={styles.timerBox}>
+                      <Ionicons name="timer-outline" size={20} color={COLORS.primary} style={{ marginRight: 6 }} />
+                      <Text style={styles.timerText}>
+                        Notificar novamente em: {formatTime(timeRemaining)}
+                      </Text>
+                    </View>
+                  )}
                 </View>
-              </View>
+              </LinearGradient>
             )}
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </TouchableWithoutFeedback>
+          </KeyboardAwareScrollView>
+        </TouchableWithoutFeedback>
     </SafeAreaView>
   );
 };
@@ -628,12 +1090,12 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.borderLight,
   },
   backBtn: {
     width: 38,
     height: 38,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.lg,
     backgroundColor: COLORS.surface2,
     alignItems: 'center',
     justifyContent: 'center',
@@ -645,7 +1107,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 60,
+    paddingBottom: 100,
   },
   formContainer: {
     paddingBottom: 20,
@@ -668,9 +1130,9 @@ const styles = StyleSheet.create({
     width: 140,
     height: 140,
     backgroundColor: COLORS.surface2,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     borderWidth: 2,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
     borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
@@ -697,8 +1159,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.surface2,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.sm,
+    borderColor: COLORS.borderLight,
+    borderRadius: RADIUS.lg,
     height: 54,
     paddingHorizontal: 14,
   },
@@ -738,11 +1200,29 @@ const styles = StyleSheet.create({
     marginBottom: 6,
     fontWeight: '600',
   },
+  premiumPickerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.primary + '80', // semi-transparent primary
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 12,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 4,
+    marginBottom: 8,
+  },
+  pickerIcon: {
+    marginRight: 4,
+  },
   pickerContainer: {
     backgroundColor: COLORS.surface2,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.sm,
+    borderColor: COLORS.borderLight,
+    borderRadius: RADIUS.lg,
     overflow: 'hidden',
   },
   picker: {
@@ -755,12 +1235,40 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 8,
   },
+  optionsScroll: {
+    marginTop: 4,
+  },
+  optionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface2,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: RADIUS.full,
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  optionPillActive: {
+    backgroundColor: COLORS.primaryGlow,
+    borderColor: COLORS.primary,
+  },
+  optionPillText: {
+    color: COLORS.textMuted,
+    fontSize: SIZES.sm,
+    fontWeight: '500',
+  },
+  optionPillTextActive: {
+    color: COLORS.primaryLight,
+    fontWeight: '700',
+  },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surfaceCard,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: RADIUS.full,
@@ -778,10 +1286,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: COLORS.surfaceCard,
     padding: 16,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
   },
   switchLabel: {
     fontSize: SIZES.base,
@@ -799,7 +1307,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: RADIUS.full,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
   },
   toggleBtnActive: {
     backgroundColor: COLORS.primaryGlow,
@@ -820,9 +1328,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: COLORS.primary,
     height: 56,
-    borderRadius: RADIUS.sm,
+    borderRadius: RADIUS.full,
     marginTop: 20,
-    ...SHADOWS.md,
+    ...SHADOWS.glow,
   },
   submitBtnText: {
     color: '#fff',
@@ -865,7 +1373,7 @@ const styles = StyleSheet.create({
   contactBox: {
     backgroundColor: COLORS.surface2,
     padding: 16,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     width: '100%',
     alignItems: 'center',
   },
@@ -879,5 +1387,91 @@ const styles = StyleSheet.create({
     color: COLORS.primaryLight,
     fontWeight: '700',
     marginBottom: 4,
+  },
+  notifyBtn: {
+    backgroundColor: COLORS.primary,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    borderRadius: RADIUS.full,
+    width: '100%',
+    alignItems: 'center',
+  },
+  notifyBtnText: {
+    color: '#fff',
+    fontWeight: '700',
+    fontSize: SIZES.sm,
+  },
+  timerBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary + '10',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: RADIUS.full,
+  },
+  timerText: {
+    color: COLORS.primary,
+    fontWeight: '600',
+    fontSize: SIZES.sm,
+  },
+  productTypeContainer: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 16,
+  },
+  productTypeTile: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.surfaceCard || '#FAFAFA',
+    borderWidth: 1.5,
+    borderColor: COLORS.borderLight || '#E0E0E0',
+    borderRadius: RADIUS.md || 12,
+    padding: 12,
+  },
+  productTypeTileActive: {
+    borderColor: COLORS.primary || '#7F00FF',
+    backgroundColor: '#F5F0FF',
+  },
+  productTypeIconBg: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F3F4F6',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  productTypeIconBgActive: {
+    backgroundColor: COLORS.primary || '#7F00FF',
+  },
+  productTypeTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text || '#1E293B',
+  },
+  productTypeSub: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  radioCircle: {
+    height: 18,
+    width: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#D1D5DB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  radioCircleActive: {
+    borderColor: COLORS.primary || '#7F00FF',
+  },
+  radioInnerCircle: {
+    height: 8,
+    width: 8,
+    borderRadius: 4,
+    backgroundColor: COLORS.primary || '#7F00FF',
   },
 });

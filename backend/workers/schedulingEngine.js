@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import cron from 'node-cron';
 import RequestService from '../models/RequestServiceModel.js';
 import User from '../models/UserModel.js';
@@ -22,9 +23,16 @@ const getSearchWindowMinutes = (goodType) => {
 export const startSchedulingEngine = (io, users) => {
   console.log('🤖 Scheduling Engine Started');
 
+  let isRunning = false;
+
   // Corre a cada 1 minuto
   cron.schedule('* * * * *', async () => {
+    if (isRunning) return;
+    isRunning = true;
     try {
+      if (mongoose.connection.readyState !== 1) {
+        return;
+      }
       const now = new Date();
       
       // 1. Encontrar todos os pedidos AGENDADOS que ainda não têm `searchWindowStart`
@@ -69,7 +77,13 @@ export const startSchedulingEngine = (io, users) => {
       }
 
     } catch (error) {
-      console.error('Erro no Scheduling Engine:', error);
+      if (error.name === 'MongoPoolClearedError' || error.name === 'MongoNetworkError' || error.message?.includes('timed out') || error.message?.includes('cleared')) {
+        console.warn('⚠️ [SchedulingEngine] Conexão MongoDB instável ou a reconectar. A aguardar próximo ciclo.');
+      } else {
+        console.error('Erro no Scheduling Engine:', error);
+      }
+    } finally {
+      isRunning = false;
     }
   });
 };

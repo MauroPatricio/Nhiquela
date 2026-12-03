@@ -2,13 +2,15 @@
   "name": "nhiqueladriver",
   "version": "0.0.1",
   "private": true,
-  "main": "index.js",
+  "main": "expo/AppEntry.js",
   "scripts": {
     "android": "cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo run:android",
     "ios": "cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo run:ios",
     "start": "cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo start",
     "start:clear": "cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo start --clear",
     "start:win": "node -e \"const{execSync}=require('child_process');try{execSync('rmdir /s /q \\\"%TEMP%\\\\metro-cache\"',{shell:'cmd.exe',stdio:'ignore'})}catch(e){}\" && cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo start",
+    "web": "node --require ./polyfill.js ./node_modules/expo/bin/cli start --web",
+    "build:web": "node --require ./polyfill.js ./node_modules/expo/bin/cli export --platform web && node ./scripts/inject-pwa-meta.cjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "jest"
@@ -42,6 +44,7 @@
     "leaflet": "^1.9.4",
     "react": "19.1.0",
     "react-delegate-component": "^1.0.0",
+    "react-dom": "^19.1.0",
     "react-leaflet": "^5.0.0",
     "react-native": "0.81.5",
     "react-native-encrypted-storage": "^4.0.3",
@@ -56,6 +59,7 @@
     "react-native-svg": "15.12.1",
     "react-native-svg-charts": "^5.4.0",
     "react-native-toast-message": "^2.3.3",
+    "react-native-web": "^0.21.0",
     "react-native-webrtc": "^124.0.7",
     "socket.io-client": "^4.8.3",
     "yup": "^1.7.1"

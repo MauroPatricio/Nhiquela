@@ -3,7 +3,7 @@ import {
   TouchableOpacity, ScrollView, Animated, Dimensions, Alert, Modal
 } from 'react-native';
 import { Image } from 'expo-image';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
@@ -15,6 +15,39 @@ import { getRoute } from '../src/services/routingService';
 
 const { width } = Dimensions.get('window');
 
+const OrderCountdown = memo(({ createdAt }) => {
+  const [timeLeft, setTimeLeft] = useState(0);
+
+  useEffect(() => {
+    const createdAtTime = new Date(createdAt).getTime();
+    const endTime = createdAtTime + 15 * 60 * 1000; // 15 minutes
+
+    const updateTimer = () => {
+      const now = Date.now();
+      const diff = Math.max(0, Math.floor((endTime - now) / 1000));
+      setTimeLeft(diff);
+    };
+
+    updateTimer();
+    const interval = setInterval(updateTimer, 1000);
+    return () => clearInterval(interval);
+  }, [createdAt]);
+
+  if (timeLeft <= 0) return null;
+
+  const mins = Math.floor(timeLeft / 60);
+  const secs = timeLeft % 60;
+  const timeFormatted = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, alignSelf: 'flex-start', marginTop: 6 }}>
+      <Ionicons name="timer-outline" size={14} color="#D97706" style={{ marginRight: 4 }} />
+      <Text style={{ fontSize: 11, color: '#D97706', fontWeight: '700' }}>Tempo limite: </Text>
+      <Text style={{ fontSize: 11, color: '#D97706', fontWeight: '700', fontVariant: ['tabular-nums'], width: 36, textAlign: 'right' }}>{timeFormatted}</Text>
+    </View>
+  );
+});
+
 const Orders = () => {
   const navigation = useNavigation();
   const [isLoading, setIsLoading] = useState(true);
@@ -24,6 +57,7 @@ const Orders = () => {
   const [currentLocation, setCurrentLocation] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [deleteModalId, setDeleteModalId] = useState(null);
+  const [currentTimes, setCurrentTimes] = useState({});
 
   const blinkAnim = useRef(new Animated.Value(1)).current;
 
@@ -62,36 +96,31 @@ const Orders = () => {
     }
   };
 
-  const checkIfUserExist = async () => {
-    try {
-      setIsLoading(true);
-      const storedUserData = await AsyncStorage.getItem('userData');
-      const storedUserId = await AsyncStorage.getItem('id');
-      
-      if (storedUserData && storedUserId) {
-        const parsedUserData = JSON.parse(storedUserData);
-        if (parsedUserData._id === storedUserId) {
-          setUserData(parsedUserData);
-          setUserLogin(true);
-          return; // fetchData será chamado pelo useEffect do userData
-        }
-      }
-      setUserLogin(false);
-      setIsLoading(false);
-    } catch (error) {
-      setUserLogin(false);
-      setIsLoading(false);
-    }
-  };
 
-  const getStatusColor = (status) => {
+
+  const getStatusColor = (status, negotiationState) => {
+    if (negotiationState && negotiationState !== 'NONE') {
+      return '#7C3AED'; // Purple para negociação
+    }
     switch (status) {
+      case 'Em negociação': return '#7C3AED';
       case 'Pendente': return '#F59E0B'; // Amber
       case 'Em trânsito': return '#3B82F6'; // Blue
-      case 'Entregue': return '#10B981'; // Green
+      case 'Entregue': 
+      case 'Finalizado':
+      case 'Concluído':
+      case 'Concluido':
+        return '#10B981'; // Green
       case 'Cancelado': return '#EF4444'; // Red
       default: return '#9333EA'; // Purple
     }
+  };
+
+  const getStatusText = (item) => {
+    if (item?.negotiationState && item?.negotiationState !== 'NONE') {
+      return 'Em negociação';
+    }
+    return item?.status ?? 'Pendente';
   };
 
   const formatDate = (dateString) => {
@@ -104,16 +133,19 @@ const Orders = () => {
     return `${day}/${month}/${year} ${hours}:${minutes}`;
   };
 
-  const fetchData = async (isRefresh = false) => {
+  const fetchData = async (isRefresh = false, token = null) => {
     try {
       if (!isRefresh) setIsLoading(true);
-      if (!userData?.token) {
+      
+      const authToken = token || userData?.token;
+      
+      if (!authToken) {
         setIsLoading(false);
         if (isRefresh) setRefreshing(false);
         return;
       }
       const { data } = await api.get('/orders/mine', {
-        headers: { Authorization: `Bearer ${userData.token}` },
+        headers: { Authorization: `Bearer ${authToken}` },
       });
       setOrders(data || []);
     } catch (error) {
@@ -147,25 +179,52 @@ const Orders = () => {
     fetchData(true);
   }, [userData]);
 
-  useEffect(() => {
-    checkIfUserExist();
-    getCurrentLocation();
-  }, []);
-
-  useEffect(() => {
-    if (userData) fetchData();
-  }, [userData]);
-
   useFocusEffect(
     useCallback(() => {
-      checkIfUserExist();
+      let isActive = true;
+      
+      const loadInitialData = async () => {
+        setIsLoading(true);
+        try {
+          const storedUserData = await AsyncStorage.getItem('userData');
+          const storedUserId = await AsyncStorage.getItem('id');
+          
+          if (storedUserData && storedUserId) {
+            const parsedUserData = JSON.parse(storedUserData);
+            if (parsedUserData._id === storedUserId) {
+              if (isActive) {
+                setUserData(parsedUserData);
+                setUserLogin(true);
+                // Call fetchData with the token directly to avoid state delay
+                await fetchData(false, parsedUserData.token);
+              }
+            } else {
+              if (isActive) {
+                setUserLogin(false);
+                setIsLoading(false);
+              }
+            }
+          } else {
+             if (isActive) {
+               setUserLogin(false);
+               setIsLoading(false);
+             }
+          }
+        } catch (error) {
+          if (isActive) {
+            setUserLogin(false);
+            setIsLoading(false);
+          }
+        }
+      };
+
+      loadInitialData();
+      getCurrentLocation();
+      
+      return () => {
+        isActive = false;
+      };
     }, [])
-  );
-
-  useFocusEffect(
-    useCallback(() => {
-      if (userData) fetchData();
-    }, [userData])
   );
 
   const [etas, setEtas] = useState({});
@@ -209,29 +268,6 @@ const Orders = () => {
     fetchEtas();
   }, [orders, currentLocation]);
 
-  const [currentTimes, setCurrentTimes] = useState({});
-  useEffect(() => {
-    let interval = setInterval(() => {
-      if (orders && orders.length > 0) {
-        const newTimes = {};
-        const now = new Date().getTime();
-        orders.forEach(order => {
-          const isTripActive = order.status === 'No destino indicado' || 
-                               order.status === 'Em Trânsito' || 
-                               order.status === 'A Caminho do Destino' ||
-                               order.stepStatus === 5;
-          if (isTripActive && order.updatedAt) {
-            const startTime = new Date(order.updatedAt).getTime();
-            const diffInSeconds = Math.floor((now - startTime) / 1000);
-            newTimes[order._id] = diffInSeconds > 0 ? diffInSeconds : 0;
-          }
-        });
-        setCurrentTimes(newTimes);
-      }
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [orders]);
-
   // Mapa de serviço -> ícone
   const getServiceIcon = (name) => {
     if (!name) return { icon: 'help-circle-outline', color: '#6B7280', bg: '#F3F4F6' };
@@ -246,16 +282,39 @@ const Orders = () => {
     return { icon: 'cube-send',                                                                       color: '#9333EA', bg: '#F3E8FF' };
   };
 
+  const handleChatPress = (item) => {
+    const isOrder = !!item.orderItems;
+    if (isOrder) {
+      navigation.navigate('OrderChat', { orderId: item._id });
+    } else {
+      navigation.navigate('TripChatScreen', { tripId: item._id });
+    }
+  };
+
   const renderItem = ({ item }) => {
     if (!item) return null;
 
     let timeMinutes = etas[item._id] || null;
 
-    const sellerName = item?.seller?.seller?.name || item?.name || item?.goodType || 'Serviço';
+    const isOrder = !!item.orderItems;
+    const storeName = item.seller?.name || item.seller?.seller?.name || 'Fornecedor';
+    const categoryName = item.seller?.categoryId?.nome || item.seller?.categoryId?.name;
+    const categoryLabel = categoryName ? `Compra de ${categoryName}` : 'Compra';
+    const sellerName = isOrder ? storeName : (item?.seller?.seller?.name || item?.name || item?.goodType || 'Serviço');
     const sellerLogo = item?.seller?.seller?.logo || 'https://via.placeholder.com/60';
     const code = item?.code || '---';
 
-    const serviceInfo = getServiceIcon(item.name);
+    const serviceInfo = isOrder 
+      ? { icon: 'basket-outline', color: '#9333EA', bg: '#F3E8FF' }
+      : getServiceIcon(item.name);
+
+    // Verificação de motorista atribuído
+    const driverName = item?.deliveryman?.name;
+    let driverPhoto = item?.deliveryman?.photo;
+    
+    if (typeof driverPhoto === 'string' && !driverPhoto.startsWith('http') && !driverPhoto.startsWith('data:image')) {
+       driverPhoto = `https://api.nhiquelaservicos.com/${driverPhoto.startsWith('/') ? driverPhoto.substring(1) : driverPhoto}`;
+    }
 
     return (
       <TouchableOpacity
@@ -270,30 +329,52 @@ const Orders = () => {
       >
         <View style={styles.cardHeader}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-            {/* Service Icon Badge */}
-            <View style={{
-              width: 48, height: 48, borderRadius: 16,
-              backgroundColor: serviceInfo.bg,
-              justifyContent: 'center', alignItems: 'center',
-              marginRight: 12,
-              shadowColor: serviceInfo.color,
-              shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.2,
-              shadowRadius: 6,
-              elevation: 3,
-            }}>
-              <MaterialCommunityIcons name={serviceInfo.icon} size={26} color={serviceInfo.color} />
-            </View>
+            {/* Driver Image or Service Icon Badge */}
+            {driverName ? (
+              <Image 
+                source={{ uri: driverPhoto || 'https://via.placeholder.com/100' }} 
+                style={{ width: 48, height: 48, borderRadius: 24, marginRight: 12, backgroundColor: '#E5E7EB' }} 
+              />
+            ) : (
+              <View style={{
+                width: 48, height: 48, borderRadius: 16,
+                backgroundColor: serviceInfo.bg,
+                justifyContent: 'center', alignItems: 'center',
+                marginRight: 12,
+                shadowColor: serviceInfo.color,
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.2,
+                shadowRadius: 6,
+                elevation: 3,
+              }}>
+                <MaterialCommunityIcons name={serviceInfo.icon} size={26} color={serviceInfo.color} />
+              </View>
+            )}
             <View style={{ flex: 1 }}>
               <Text style={styles.orderTitle} numberOfLines={1}>
-                {item.name || sellerName}
+                {isOrder ? categoryLabel : (driverName ? driverName : (item.name || sellerName))}
               </Text>
+              {isOrder && (
+                <Text style={{ fontSize: 13, color: '#4B5563', fontWeight: '600', marginTop: 2, marginBottom: 2 }} numberOfLines={1}>
+                  Fornecedor: {storeName}
+                </Text>
+              )}
               <Text style={styles.orderDate}>{formatDate(item.createdAt)}</Text>
+              {isOrder && item.status === 'Pendente' && (
+                <OrderCountdown createdAt={item.createdAt} />
+              )}
             </View>
           </View>
-          <View style={[styles.statusBadge, { backgroundColor: getStatusColor(item.status) + '15' }]}>
-            <Text style={[styles.statusText, { color: getStatusColor(item.status) }]}>
-              {item.status ?? 'Pendente'}
+          <View style={[
+              styles.statusBadge, 
+              { 
+                backgroundColor: getStatusColor(item.status, item.negotiationState) + '18',
+                borderColor: getStatusColor(item.status, item.negotiationState) + '40',
+                borderWidth: 1
+              }
+            ]}>
+            <Text style={[styles.statusText, { color: getStatusColor(item.status, item.negotiationState) }]}>
+              {getStatusText(item)}
             </Text>
           </View>
         </View>
@@ -301,23 +382,61 @@ const Orders = () => {
         <View style={styles.cardBody}>
           <View style={styles.priceRow}>
             <Text style={styles.orderCode}>Pedido: #{code}</Text>
-            <Text style={styles.orderPrice}>{item.totalPrice ?? item.deliveryPrice ?? '---'} MT</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <TouchableOpacity
+                style={styles.chatIconBtn}
+                onPress={() => handleChatPress(item)}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="chatbubbles-outline" size={20} color="#7F00FF" />
+                {item.unreadCount > 0 && (
+                  <View style={styles.chatBadge}>
+                    <Text style={styles.chatBadgeText}>{item.unreadCount}</Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+              <Text style={styles.orderPrice}>
+                {typeof (item.totalPrice ?? item.deliveryPrice) === 'number'
+                  ? parseFloat(item.totalPrice ?? item.deliveryPrice).toFixed(2)
+                  : '---'} MT
+              </Text>
+            </View>
           </View>
 
-          {/* Início Histórico Origem e Destino */}
-          {(item.originDetails || item.origin) && (
+          {/* Origem e Destino */}
+          {(item.originDetails?.address || item.origin || item.deliveryAddress?.address) && (
             <View style={styles.routeContainer}>
               <View style={styles.routePoint}>
                 <Ionicons name="location" size={16} color="#EF4444" />
                 <Text style={styles.routeText} numberOfLines={2}>
-                  {item.originDetails?.address || item.origin}
+                  {item.originDetails?.address || item.origin || 'Origem'}
                 </Text>
               </View>
               <Ionicons name="arrow-down" size={16} color="#9CA3AF" style={{ marginLeft: 2, marginVertical: 4 }} />
+              
+              {(() => {
+                const allStops = (item.deliveryStops && item.deliveryStops.length > 0) ? item.deliveryStops : (item.stops || []);
+                if (!allStops || allStops.length === 0) return null;
+
+                return allStops.map((stop, idx) => (
+                  <React.Fragment key={stop._id || idx}>
+                    <View style={styles.routePoint}>
+                      <Ionicons name="radio-button-on" size={16} color="#A855F7" />
+                      <Text style={styles.routeText} numberOfLines={2}>
+                        <Text style={{ fontWeight: '700', color: '#9333EA' }}>Paragem #{idx + 1}: </Text>
+                        {stop.address || stop.text || stop.addressLine || 'Endereço não definido'}
+                        {stop.recipientName ? ` (${stop.recipientName})` : ''}
+                      </Text>
+                    </View>
+                    <Ionicons name="arrow-down" size={16} color="#9CA3AF" style={{ marginLeft: 2, marginVertical: 4 }} />
+                  </React.Fragment>
+                ));
+              })()}
+
               <View style={styles.routePoint}>
                 <Ionicons name="location" size={16} color="#10B981" />
                 <Text style={styles.routeText} numberOfLines={2}>
-                  {item.destinationDetails?.address || item.destination || '---'}
+                  {item.destinationDetails?.address || item.destination || item.deliveryAddress?.address || 'Destino não definido'}
                 </Text>
               </View>
             </View>
@@ -375,7 +494,7 @@ const Orders = () => {
                 {/* Linha do motorista */}
                 <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                   <Image
-                    source={{ uri: item.deliveryman.photo || 'https://via.placeholder.com/40' }}
+                    source={{ uri: item.deliveryman.photo || item.deliveryman.profileImage || item.deliveryman.image || item.deliveryman.user?.profileImage || 'https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png' }}
                     style={styles.deliverymanPhoto}
                   />
                   <View style={{ flex: 1 }}>
@@ -483,13 +602,13 @@ const Orders = () => {
 
   const renderDashboard = () => (
     <View style={{ marginBottom: 16 }}>
-      <Text style={{ fontSize: 18, fontWeight: '700', color: '#1E293B', marginBottom: 12 }}>Resumo (KPIs)</Text>
+      <Text style={{ fontSize: 18, fontWeight: '700', color: '#1E293B', marginBottom: 12 }}>Resumo</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
         
         <View style={{ width: '48%', backgroundColor: '#FFF', padding: 12, borderRadius: 12, marginBottom: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3, elevation: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
             <Ionicons name="documents-outline" size={18} color="#3B82F6" />
-            <Text style={{ fontSize: 12, color: '#64748B', marginLeft: 6, fontWeight: '600' }}>Total</Text>
+            <Text style={{ fontSize: 12, color: '#64748B', marginLeft: 6, fontWeight: '600' }}>Total de pedidos</Text>
           </View>
           <Text style={{ fontSize: 20, fontWeight: '800', color: '#1E293B' }}>{totalOrders}</Text>
         </View>
@@ -508,14 +627,6 @@ const Orders = () => {
             <Text style={{ fontSize: 12, color: '#64748B', marginLeft: 6, fontWeight: '600' }}>Cancelados</Text>
           </View>
           <Text style={{ fontSize: 20, fontWeight: '800', color: '#1E293B' }}>{canceledOrders}</Text>
-        </View>
-
-        <View style={{ width: '48%', backgroundColor: '#FFF', padding: 12, borderRadius: 12, marginBottom: 10, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.05, shadowRadius: 3, elevation: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
-            <Ionicons name="wallet-outline" size={18} color="#9333EA" />
-            <Text style={{ fontSize: 12, color: '#64748B', marginLeft: 6, fontWeight: '600' }}>Gasto (MT)</Text>
-          </View>
-          <Text style={{ fontSize: 20, fontWeight: '800', color: '#1E293B' }}>{totalSpent.toFixed(2)}</Text>
         </View>
 
       </View>
@@ -919,6 +1030,36 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 16,
+  },
+  chatIconBtn: {
+    padding: 6,
+    borderRadius: 20,
+    backgroundColor: '#F3E8FF',
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: 38,
+    height: 38,
+  },
+  chatBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#EF4444',
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  chatBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '900',
+    textAlign: 'center',
   },
 });
 

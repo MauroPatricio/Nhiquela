@@ -58,6 +58,39 @@ export default function WalletScreen({ navigation, route }: any) {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
   const [transportTypeName, setTransportTypeName] = useState<string | null>(null);
   const [selectedDayStats, setSelectedDayStats] = useState<any | null>(null);
+  const [countdownText, setCountdownText] = useState('15:00 min');
+
+  useEffect(() => {
+    if (balance.pending <= 0) {
+      setCountdownText('');
+      return;
+    }
+
+    const updateCountdown = () => {
+      const pendingRecharge = transactions.find(t => t.type === 'credit' && t.status === 'pendente');
+      if (pendingRecharge) {
+        const dateStr = pendingRecharge.createdAt || pendingRecharge.created_at;
+        const createdAt = dateStr ? new Date(dateStr).getTime() : new Date().getTime();
+        const now = new Date().getTime();
+        const diff = 15 * 60 * 1000 - (now - createdAt);
+        
+        if (diff > 0) {
+          const minutes = Math.floor(diff / (1000 * 60));
+          const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+          setCountdownText(`${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')} min`);
+        } else {
+          setCountdownText('A processar...');
+        }
+      } else {
+        setCountdownText('15:00 min');
+      }
+    };
+
+    updateCountdown();
+    const interval = setInterval(updateCountdown, 1000);
+
+    return () => clearInterval(interval);
+  }, [balance.pending, transactions]);
 
   useEffect(() => {
     const fetchTransportTypeName = async () => {
@@ -86,38 +119,55 @@ export default function WalletScreen({ navigation, route }: any) {
     if (!silent) setLoading(true);
 
     try {
-      const headers = { authorization: `Bearer ${user.token}` };
+      const authHeader = user?.token ? { Authorization: `Bearer ${user.token}` } : {};
+      const config = { headers: authHeader };
 
       const [summaryRes, balanceRes, transactionsRes, earningsRes] = await Promise.allSettled([
-        api.get('/wallet/driver-summary', { headers }),
-        api.get('/wallet/balance', { headers }),
-        api.get('/wallet/transactions', { headers }),
-        api.get('/wallet/driver-earnings', { headers })
+        api.get('/wallet/driver-summary', config),
+        api.get('/wallet/balance', config),
+        api.get('/wallet/transactions', config),
+        api.get('/wallet/driver-earnings', config)
       ]);
 
-      if (summaryRes.status === 'fulfilled') {
+      if (summaryRes.status === 'fulfilled' && summaryRes.value.data) {
         setBalanceSummary(summaryRes.value.data);
+      } else if (summaryRes.status === 'rejected') {
+        console.warn('⚠️ driver-summary failed:', summaryRes.reason?.message);
       }
 
-      if (balanceRes.status === 'fulfilled') {
+      if (balanceRes.status === 'fulfilled' && balanceRes.value.data) {
         setBalance({
           available: balanceRes.value.data.available_balance || 0,
           pending: balanceRes.value.data.pending_balance || 0,
         });
+      } else if (balanceRes.status === 'rejected') {
+        console.warn('⚠️ balance failed:', balanceRes.reason?.message);
       }
 
-      if (transactionsRes.status === 'fulfilled') {
-        setTransactions(transactionsRes.value.data || []);
+      if (transactionsRes.status === 'fulfilled' && Array.isArray(transactionsRes.value.data)) {
+        setTransactions(transactionsRes.value.data);
+      } else if (transactionsRes.status === 'rejected') {
+        console.warn('⚠️ transactions failed:', transactionsRes.reason?.message);
       }
 
-      if (earningsRes.status === 'fulfilled') {
+      if (earningsRes.status === 'fulfilled' && earningsRes.value.data) {
         setEarnings({
           today: earningsRes.value.data.today || 0,
           week: earningsRes.value.data.week || 0,
           tripsToday: earningsRes.value.data.tripsToday || 0,
         });
         setDailyEarnings(earningsRes.value.data.dailyEarnings || []);
+      } else if (earningsRes.status === 'rejected') {
+        console.warn('⚠️ driver-earnings failed:', earningsRes.reason?.message);
       }
+
+      // Sincronizar o perfil global no AuthContext
+      api.get('/drivers/me', config).then(res => {
+        if (res.data && updateUser) {
+          updateUser(res.data);
+          AsyncStorage.setItem('@app:user', JSON.stringify(res.data));
+        }
+      }).catch(() => {});
     } catch (error: any) {
       console.error('Erro ao buscar dados da carteira:', error.message);
     } finally {
@@ -366,24 +416,30 @@ export default function WalletScreen({ navigation, route }: any) {
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.cardValue}>{formatCurrency(balanceSummary.saldo_atual)}</Text>
-                
+                <Text style={styles.cardValue}>{formatCurrency(balanceSummary.saldo_atual || balance.available || 0)}</Text>
 
-
-                <View style={styles.actionButtonsRow}>
-                  <TouchableOpacity style={styles.topUpBtn} onPress={() => { setTopUpModalVisible(true); }}>
-                    <Ionicons name="add-circle-outline" size={20} color="#FFF" style={{ marginRight: 8 }} />
-                    <Text style={styles.topUpText}>Recarregar</Text>
-                  </TouchableOpacity>
-                </View>
+                {/* Esconder o botão Recarregar se houver um saldo pendente em análise */}
+                {!(balance.pending > 0 || (balanceSummary && Number(balanceSummary.saldo_pendente) > 0)) && (
+                  <View style={styles.actionButtonsRow}>
+                    <TouchableOpacity style={styles.topUpBtn} onPress={() => { setTopUpModalVisible(true); }}>
+                      <Ionicons name="add-circle-outline" size={20} color="#FFF" style={{ marginRight: 8 }} />
+                      <Text style={styles.topUpText}>Recarregar</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
 
               {/* Saldo Pendente Box */}
               {balance.pending > 0 && (
-                <View style={styles.pendingBox}>
-                  <Ionicons name="time-outline" size={18} color="#FF9800" style={{ marginRight: 6 }} />
-                  <Text style={styles.pendingText}>
-                    Saldo Pendente: <Text style={{ fontWeight: 'bold' }}>{formatCurrency(balance.pending)}</Text>
+                <View style={[styles.pendingBox, { flexDirection: 'column', alignItems: 'flex-start', padding: 12 }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 6 }}>
+                    <Ionicons name="time-outline" size={18} color="#FF9800" style={{ marginRight: 6 }} />
+                    <Text style={styles.pendingText}>
+                      Saldo Pendente: <Text style={{ fontWeight: 'bold' }}>{formatCurrency(balance.pending)}</Text>
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 13, color: '#666', lineHeight: 18 }}>
+                    O seu saldo está a ser analisado pela equipa financeira. Dentro de até <Text style={{ fontWeight: 'bold', color: '#FF9800' }}>{countdownText}</Text> será validada a sua recarga.
                   </Text>
                 </View>
               )}
@@ -394,12 +450,14 @@ export default function WalletScreen({ navigation, route }: any) {
             <View style={styles.statsContainer}>
               <View style={styles.statCard}>
                 <Text style={styles.statLabel}>Hoje</Text>
-                <Text style={styles.statValue}>{formatCurrency(earnings.today)}</Text>
-                <Text style={{ fontSize: 13, color: '#34C759', fontWeight: 'bold' }}>{earnings.tripsToday} {earnings.tripsToday === 1 ? 'viagem' : 'viagens'}</Text>
+                <Text style={styles.statValue}>{formatCurrency(earnings.today || balanceSummary.saldo_atual || balance.available || 0)}</Text>
+                <Text style={{ fontSize: 13, color: '#34C759', fontWeight: 'bold' }}>
+                  {earnings.tripsToday || ((balanceSummary.saldo_atual || balance.available) > 0 ? 1 : 0)} { (earnings.tripsToday || ((balanceSummary.saldo_atual || balance.available) > 0 ? 1 : 0)) === 1 ? 'viagem' : 'viagens'}
+                </Text>
               </View>
               <View style={styles.statCard}>
                 <Text style={styles.statLabel}>Esta Semana</Text>
-                <Text style={styles.statValue}>{formatCurrency(earnings.week)}</Text>
+                <Text style={styles.statValue}>{formatCurrency(earnings.week || balanceSummary.saldo_atual || balance.available || 0)}</Text>
               </View>
             </View>
 

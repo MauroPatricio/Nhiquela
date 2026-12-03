@@ -49,42 +49,54 @@ const updateTrackingHandler = expressAsyncHandler(async (req, res) => {
   );
 
   const io = req.app.get('io');
-  io.to(`order_${orderId}`).emit('driverLocation', { 
-    lat: latitude, 
-    lng: longitude, 
-    speed: Number(speed) || 0, 
-    heading: Number(heading) || 0 
-  });
-  
+  const hasOrderId = Boolean(orderId && orderId !== 'null' && orderId !== 'undefined');
+  if (io && hasOrderId) {
+    const locPayload = {
+      orderId,
+      driverId: String(driverId),
+      lat: latitude,
+      lng: longitude,
+      latitude,
+      longitude,
+      speed: Number(speed) || 0,
+      heading: Number(heading) || 0,
+    };
+    io.to(`order_${orderId}`).emit('driverLocation', locPayload);
+    io.to(`order_${orderId}`).emit('driver_location_update', locPayload);
+  }
+
   // Calculate and emit ETA
-  try {
-    const order = await Order.findById(orderId) || await RequestService.findById(orderId);
-    
-    let destLng = null;
-    let destLat = null;
+  if (hasOrderId) {
+    try {
+      const order = await Order.findById(orderId) || await RequestService.findById(orderId);
 
-    if (order) {
-      if (order.destinationDetails && order.destinationDetails.lat) {
-        // Formato do RequestService (Viagens)
-        destLng = order.destinationDetails.lng;
-        destLat = order.destinationDetails.lat;
-      } else if (order.deliveryAddress && order.deliveryAddress.latitude) {
-        // Formato do Order (Lojas/Produtos)
-        destLng = order.deliveryAddress.longitude;
-        destLat = order.deliveryAddress.latitude;
-      }
-    }
+      let destLng = null;
+      let destLat = null;
 
-    if (destLng && destLat) {
-      const origin = `${longitude},${latitude}`;
-      const destination = `${destLng},${destLat}`;
-      const eta = await calculateETA(origin, destination);
-      if (eta) {
-        io.to(`order_${orderId}`).emit('etaUpdate', { eta });
+      if (order) {
+        if (order.destinationDetails && order.destinationDetails.lat) {
+          destLng = order.destinationDetails.lng;
+          destLat = order.destinationDetails.lat;
+        } else if (order.deliveryAddress && (order.deliveryAddress.lat || order.deliveryAddress.latitude)) {
+          destLng = order.deliveryAddress.lng || order.deliveryAddress.longitude;
+          destLat = order.deliveryAddress.lat || order.deliveryAddress.latitude;
+        } else if (order.deliveryLocation && order.deliveryLocation.lat) {
+          destLng = order.deliveryLocation.lng;
+          destLat = order.deliveryLocation.lat;
+        }
       }
+
+      if (destLng && destLat) {
+        const origin = `${longitude},${latitude}`;
+        const destination = `${destLng},${destLat}`;
+        const eta = await calculateETA(origin, destination);
+        if (eta && io) {
+          io.to(`order_${orderId}`).emit('etaUpdate', { eta });
+        }
+      }
+    } catch (error) {
+      console.error('ETA Calculation Error:', error.message);
     }
-  } catch (error) {
-    console.error('ETA Calculation Error:', error.message);
   }
 
   res.send({ message: 'Location updated' });
@@ -108,6 +120,9 @@ router.get('/eta', isAuth, expressAsyncHandler(async (req, res) => {
   if (order.destinationDetails && order.destinationDetails.lat) {
     destLng = order.destinationDetails.lng;
     destLat = order.destinationDetails.lat;
+  } else if (order.deliveryAddress && (order.deliveryAddress.lat || order.deliveryAddress.latitude)) {
+    destLng = order.deliveryAddress.lng || order.deliveryAddress.longitude;
+    destLat = order.deliveryAddress.lat || order.deliveryAddress.latitude;
   } else if (order.deliveryLocation && order.deliveryLocation.lat) {
     destLng = order.deliveryLocation.lng;
     destLat = order.deliveryLocation.lat;
@@ -147,7 +162,7 @@ router.get('/:orderId', isAuth, expressAsyncHandler(async (req, res) => {
 
   if (order) {
     // Both RequestService and Order might have driver info in different fields
-    const driverId = order.targetDriverId || order.deliveryman?.id || order.deliveryman || order.driverId;
+    const driverId = order.targetDriverId || order.deliveryman?.id || order.driverId;
     if (driverId) {
       const driver = await User.findById(driverId);
       if (driver && driver.latitude && driver.longitude) {

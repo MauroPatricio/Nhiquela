@@ -1,4 +1,4 @@
-﻿import mongoose from "mongoose";
+import mongoose from "mongoose";
 
 const reviewSchema = new mongoose.Schema(
   {
@@ -48,14 +48,51 @@ const productSchema = new mongoose.Schema(
     sellerPriceWithDeliver: { type: Number },
     promotion: { type: mongoose.Schema.Types.ObjectId, ref: "Promotion" },
     variants: [
-  {
-    color: { type: mongoose.Schema.Types.ObjectId, ref: "Color" },
-    size: { type: mongoose.Schema.Types.ObjectId, ref: "Size" },
-    stock: { type: Number, default: 0 },
-    price: { type: Number },
-  }
-],
+      {
+        color: { type: mongoose.Schema.Types.ObjectId, ref: "Color" },
+        size: { type: mongoose.Schema.Types.ObjectId, ref: "Size" },
+        stock: { type: Number, default: 0 },
+        price: { type: Number },
+      }
+    ],
 
+    // 🔥 CAMPOS DE PRODUTO AGRÍCOLA / COMMODITIES
+    isAgricultural: { type: Boolean, default: false },
+    unit: { 
+      type: String, 
+      enum: ['kg', 'g', 't', 'saco', 'embalagem', 'unidade', 'litro', 'lata', 'tonelada'],
+      default: 'kg' 
+    },
+    allowDecimalQuantity: { type: Boolean, default: false },
+    minOrderQuantity: { type: Number, default: 1, min: 0.1 },
+    originProvince: { type: String, default: '' },
+    originDistrict: { type: String, default: '' },
+    harvestYear: { type: Number },
+    packagingOptions: [
+      {
+        name: { type: String, required: true }, // ex: "1 kg", "Saco de 25 kg", "Saco de 50 kg", "Tonelada (1000 kg)"
+        unit: { type: String, default: 'kg' },
+        weightKg: { type: Number }, // peso equivalente em kg (útil para cálculo de frete)
+        price: { type: Number, required: true }, // preço específico e independente configurado pelo vendedor
+        stock: { type: Number, default: 0 },
+        sku: { type: String },
+        isDefault: { type: Boolean, default: false }
+      }
+    ],
+
+    // 🔥 CAMPOS DE PRODUTO DIGITAL
+    productType: { type: String, enum: ['PHYSICAL', 'DIGITAL'], default: 'PHYSICAL' },
+    digitalType: { type: String, enum: ['SUBSCRIPTION', 'KEY', 'ACCOUNT', 'VOUCHER', 'FILE_LINK'], default: 'KEY' },
+    digitalDeliveryMode: { type: String, enum: ['AUTOMATIC', 'MANUAL'], default: 'AUTOMATIC' },
+    digitalInstructions: { type: String, default: '' },
+    digitalStockKeys: [
+      {
+        key: { type: String, required: true },
+        isUsed: { type: Boolean, default: false },
+        usedByOrder: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
+        usedAt: { type: Date }
+      }
+    ],
   },
   {
     timestamps: true,
@@ -71,6 +108,10 @@ productSchema.index({ rating: -1 });
 productSchema.index({ province: 1 });
 productSchema.index({ seller: 1 });
 productSchema.index({ onSale: 1 });
+// Índice composto para pesquisas de produto (isActive + seller + createdAt)
+productSchema.index({ isActive: 1, seller: 1, createdAt: -1 });
+// Índice de texto para pesquisa por nome rápida (evita regex scan full-collection)
+productSchema.index({ nome: 'text', name: 'text' });
 
 const Product = mongoose.model("Product", productSchema);
 

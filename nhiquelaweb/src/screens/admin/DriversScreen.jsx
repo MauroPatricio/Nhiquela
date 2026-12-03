@@ -129,87 +129,130 @@ export default function DriversScreen() {
   // All fields from a standard mobile driver registration
 
   const [formData, setFormData] = useState({ 
-
     name: '', email: '', phone: '', password: '',
-
     transport_type: '', transport_color: 'Branco', plate: '', 
-
     licenseNumber: '', idNumber: '', document_type: 'bi',
-
-    status: 'Pendente', vehicle_type_id: '', providedServices: []
-
+    status: 'Pendente', vehicle_type_id: '', providedServices: [],
+    photo: '', vihicle_picture: '', vihicle_picture_front: '', vihicle_picture_back: '',
+    vihicle_inspection: '', vihicle_Insurance: '', vihicle_logbook: '',
+    license_front: '', license_back: '', document_front: '', document_back: '',
+    Proof_of_Address: '', mPesaNumber: '', eMolaNumber: ''
   });
 
-  
-
   const [showModal, setShowModal] = useState(false);
-
   const [showDetailsModal, setShowDetailsModal] = useState(false);
-
   const [selectedDriver, setSelectedDriver] = useState(null);
-
   const [selectedImage, setSelectedImage] = useState(null);
-
-
+  const [uploadingField, setUploadingField] = useState(null);
 
   const {
-
     currentPage, searchQuery, setSearchQuery, currentData: currentDrivers,
-
     totalPages, nextPage, prevPage, totalItems, indexOfFirstItem, indexOfLastItem
-
   } = usePagination(drivers, 10, ['name', 'phone', 'email', 'plate', 'province']);
 
+  const uploadFileHandler = async (e, fieldName) => {
+    const file = e.target.files[0];
+    if (!file) return;
 
+    const bodyFormData = new FormData();
+    bodyFormData.append('file', file);
 
-  const handleOpenDetails = (driver) => {
-
-    setSelectedDriver(driver);
-
-    setShowDetailsModal(true);
-
+    try {
+      setUploadingField(fieldName);
+      const { data } = await api.post('/upload', bodyFormData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setFormData(prev => ({ ...prev, [fieldName]: data.secure_url }));
+      toast.success('Documento carregado com sucesso!');
+    } catch (err) {
+      toast.error('Erro ao carregar ficheiro');
+    } finally {
+      setUploadingField(null);
+    }
   };
 
+  const renderFileField = (label, fieldName) => {
+    const fileUrl = formData[fieldName];
+    return (
+      <div className="col-md-6 mt-3">
+        <label className="form-label fw-bold small text-muted mb-1">{label}</label>
+        <div className="d-flex align-items-center gap-2">
+          {fileUrl ? (
+            <div className="position-relative border rounded-3 p-1 bg-white" style={{ width: '45px', height: '45px', overflow: 'hidden' }}>
+              {fileUrl.endsWith('.pdf') ? (
+                <div className="w-100 h-100 d-flex align-items-center justify-content-center bg-danger bg-opacity-10 text-danger fw-bold" style={{ fontSize: '10px' }}>PDF</div>
+              ) : (
+                <img src={getImageUrl(fileUrl)} className="w-100 h-100 object-fit-cover" alt="Preview" />
+              )}
+            </div>
+          ) : (
+            <div className="border border-dashed rounded-3 d-flex align-items-center justify-content-center text-muted bg-light" style={{ width: '45px', height: '45px' }}>
+              <FontAwesomeIcon icon={faImage} />
+            </div>
+          )}
+          <div className="flex-grow-1">
+            <input 
+              type="file" 
+              className="form-control form-control-sm" 
+              onChange={(e) => uploadFileHandler(e, fieldName)}
+              disabled={uploadingField === fieldName}
+            />
+            {uploadingField === fieldName && (
+              <span className="text-primary small d-block" style={{ fontSize: '10px' }}>A carregar...</span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
 
+  const handleOpenDetails = (driver) => {
+    setSelectedDriver(driver);
+    setShowDetailsModal(true);
+  };
 
   const handleOpenModal = (driver = null) => {
-
     if (driver) {
-
       setIsEditing(true);
-
       setCurrentId(driver._id || driver.id);
-
       
-
       const mappedServices = driver.deliveryman?.providedServices?.map(s => s.serviceId?._id || s.serviceId) || [];
-
       
-
-      setFormData({ ...driver, phoneNumber: driver.phoneNumber || driver.phone, password: '', providedServices: mappedServices });
-
-    } else {
-
-      setIsEditing(false);
-
-      setCurrentId(null);
-
-      setFormData({
-
-        name: '', email: '', phoneNumber: '', password: '',
-
-        transport_type: '', transport_color: 'Branco', plate: '', 
-
-        licenseNumber: '', idNumber: '', document_type: 'bi',
-
-        status: 'Pendente', vehicle_type_id: '', providedServices: []
-
+      setFormData({ 
+        ...driver, 
+        phoneNumber: driver.phoneNumber || driver.phone, 
+        password: '', 
+        providedServices: mappedServices,
+        photo: driver.deliveryman?.photo || '',
+        vihicle_picture: driver.deliveryman?.vihicle_picture || '',
+        vihicle_picture_front: driver.deliveryman?.vihicle_picture_front || '',
+        vihicle_picture_back: driver.deliveryman?.vihicle_picture_back || '',
+        vihicle_inspection: driver.deliveryman?.vihicle_inspection || '',
+        vihicle_Insurance: driver.deliveryman?.vihicle_Insurance || '',
+        vihicle_logbook: driver.deliveryman?.vihicle_logbook || '',
+        license_front: driver.deliveryman?.license_front || '',
+        license_back: driver.deliveryman?.license_back || '',
+        document_front: driver.deliveryman?.document_front || '',
+        document_back: driver.deliveryman?.document_back || '',
+        Proof_of_Address: driver.deliveryman?.Proof_of_Address || '',
+        mPesaNumber: driver.deliveryman?.transferPreferences?.mPesaNumber || '',
+        eMolaNumber: driver.deliveryman?.transferPreferences?.eMolaNumber || ''
       });
-
+    } else {
+      setIsEditing(false);
+      setCurrentId(null);
+      setFormData({
+        name: '', email: '', phoneNumber: '', password: '',
+        transport_type: '', transport_color: 'Branco', plate: '', 
+        licenseNumber: '', idNumber: '', document_type: 'bi',
+        status: 'Pendente', vehicle_type_id: '', providedServices: [],
+        photo: '', vihicle_picture: '', vihicle_picture_front: '', vihicle_picture_back: '',
+        vihicle_inspection: '', vihicle_Insurance: '', vihicle_logbook: '',
+        license_front: '', license_back: '', document_front: '', document_back: '',
+        Proof_of_Address: '', mPesaNumber: '', eMolaNumber: ''
+      });
     }
-
     setShowModal(true);
-
   };
 
 
@@ -570,7 +613,7 @@ export default function DriversScreen() {
 
           <div className="table-responsive">
 
-            <table className="table table-hover align-middle m-0">
+            <table className="table table-hover align-middle m-0 text-nowrap">
 
               <thead className="bg-light">
 
@@ -701,35 +744,39 @@ export default function DriversScreen() {
 
                     </td>
 
-                    <td className="text-end px-4">
+                    <td className="text-end px-4 text-nowrap">
 
-                      {(!driver.status || driver.status === 'Pendente') && (
+                      <div className="d-inline-flex align-items-center justify-content-end gap-1 text-nowrap">
 
-                        <button className="btn btn-sm btn-light text-success me-2 rounded-3 shadow-sm fw-bold" onClick={() => handleUpdateStatusDirect(driver, 'Disponível')} title="Aprovar Diretamente">
+                        {(!driver.status || driver.status === 'Pendente') && (
 
-                          <FontAwesomeIcon icon={faCheckCircle} /> Aprovar
+                          <button className="btn btn-sm btn-light text-success rounded-3 shadow-sm fw-bold" onClick={() => handleUpdateStatusDirect(driver, 'Disponível')} title="Aprovar Diretamente">
+
+                            <FontAwesomeIcon icon={faCheckCircle} className="me-1" /> Aprovar
+
+                          </button>
+
+                        )}
+
+                        <button className="btn btn-sm btn-light text-info rounded-3 shadow-sm" onClick={() => handleOpenDetails(driver)} title="Ver Detalhes e Documentos">
+
+                          <FontAwesomeIcon icon={faEye} className="me-1" /> Detalhes
 
                         </button>
 
-                      )}
+                        <button className="btn btn-sm btn-light text-primary-custom rounded-3 shadow-sm" onClick={() => handleOpenModal(driver)} title="Editar">
 
-                      <button className="btn btn-sm btn-light text-info me-2 rounded-3 shadow-sm" onClick={() => handleOpenDetails(driver)} title="Ver Detalhes e Documentos">
+                          <FontAwesomeIcon icon={faEdit} />
 
-                        <FontAwesomeIcon icon={faEye} /> Detalhes
+                        </button>
 
-                      </button>
+                        <button className="btn btn-sm btn-light text-danger rounded-3 shadow-sm" onClick={() => handleDelete(driver._id || driver.id)} title="Eliminar">
 
-                      <button className="btn btn-sm btn-light text-primary-custom me-2 rounded-3 shadow-sm" onClick={() => handleOpenModal(driver)} title="Editar">
+                          <FontAwesomeIcon icon={faTrash} />
 
-                        <FontAwesomeIcon icon={faEdit} />
+                        </button>
 
-                      </button>
-
-                      <button className="btn btn-sm btn-light text-danger rounded-3 shadow-sm" onClick={() => handleDelete(driver._id || driver.id)} title="Eliminar">
-
-                        <FontAwesomeIcon icon={faTrash} />
-
-                      </button>
+                      </div>
 
                     </td>
 
@@ -840,13 +887,18 @@ export default function DriversScreen() {
                   </div>
 
                   <div className="col-md-12">
-
                     <label className="form-label fw-bold small text-muted mb-1">Nº Carta de Condução *</label>
-
                     <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.licenseNumber} onChange={(e) => setFormData({...formData, licenseNumber: e.target.value})} required />
-
                   </div>
+                </div>
 
+                <h6 className="fw-bold text-primary-custom mb-3 mt-4 border-bottom pb-2">Documentos Pessoais & Selfie</h6>
+                <div className="row g-3">
+                  {renderFileField("Foto de Perfil (Selfie)", "photo")}
+                  {renderFileField(`${formData.document_type === 'passport' ? 'Passaporte' : 'BI'} (Frente)`, "document_front")}
+                  {renderFileField(`${formData.document_type === 'passport' ? 'Passaporte' : 'BI'} (Verso)`, "document_back")}
+                  {renderFileField("Carta de Condução (Frente)", "license_front")}
+                  {renderFileField("Carta de Condução (Verso)", "license_back")}
                 </div>
 
 
@@ -902,13 +954,17 @@ export default function DriversScreen() {
                   </div>
 
                   <div className="col-md-4">
-
                     <label className="form-label fw-bold small text-muted mb-1">Matrícula/Placa *</label>
-
                     <input type="text" className="form-control bg-light border-0 py-2 rounded-3 text-uppercase" value={formData.plate} onChange={(e) => setFormData({...formData, plate: e.target.value})} placeholder="Ex: ABC 123 MC" required />
-
                   </div>
+                </div>
 
+                <h6 className="fw-bold text-primary-custom mb-3 mt-4 border-bottom pb-2">Documentos e Fotos do Veículo</h6>
+                <div className="row g-3">
+                  {renderFileField("Foto Geral do Veículo", "vihicle_picture")}
+                  {renderFileField("Foto do Veículo (Frente)", "vihicle_picture_front")}
+                  {renderFileField("Foto do Veículo (Traseira)", "vihicle_picture_back")}
+                  {renderFileField("Livrete do Veículo", "vihicle_logbook")}
                 </div>
 
 
@@ -965,8 +1021,19 @@ export default function DriversScreen() {
 
 
 
-                <div className="mb-4 bg-light p-3 rounded-3 border">
+                <h6 className="fw-bold text-primary-custom mb-3 mt-4 border-bottom pb-2">Contas para Transferência (Pagamentos)</h6>
+                <div className="row g-3 mb-4">
+                  <div className="col-md-6">
+                    <label className="form-label fw-bold small text-muted mb-1">Número M-Pesa (Opcional)</label>
+                    <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.mPesaNumber || ''} onChange={(e) => setFormData({...formData, mPesaNumber: e.target.value})} placeholder="Ex: 84XXXXXXX" />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label fw-bold small text-muted mb-1">Número e-Mola (Opcional)</label>
+                    <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.eMolaNumber || ''} onChange={(e) => setFormData({...formData, eMolaNumber: e.target.value})} placeholder="Ex: 86XXXXXXX" />
+                  </div>
+                </div>
 
+                <div className="mb-4 bg-light p-3 rounded-3 border">
                   <label className="form-label fw-bold small text-dark mb-1">Status de Operação (Conta)</label>
 
                   <select className="form-select bg-white border py-3 rounded-3 fw-bold" value={formData.status} onChange={(e) => setFormData({...formData, status: e.target.value})}>
@@ -1171,10 +1238,6 @@ export default function DriversScreen() {
 
               </div>
 
-
-
-              </div>
-
             {selectedDriver.isBanned && (
               <div className="mb-4 p-3 rounded-4 border border-danger bg-danger bg-opacity-10">
                 <h6 className="fw-bold text-danger mb-2"><FontAwesomeIcon icon={faExclamationTriangle} className="me-2" />Motorista Bloqueado (Instant Ban)</h6>
@@ -1210,12 +1273,6 @@ export default function DriversScreen() {
 
                   { key: 'vihicle_logbook', label: 'Livrete', icon: faFileAlt },
 
-                  { key: 'vihicle_inspection', label: 'Inspeção do Veículo', icon: faCheckCircle },
-
-                  { key: 'vihicle_Insurance', label: 'Seguro Automóvel', icon: faShieldAlt },
-
-                  { key: 'Proof_of_Address', label: 'Comprovativo de Morada', icon: faMapMarkerAlt },
-
                 ].map(doc => (
 
                   <div key={doc.key} className="col-md-6 col-lg-4">
@@ -1229,6 +1286,29 @@ export default function DriversScreen() {
                         {selectedDriver.deliveryman?.[doc.key] ? <FontAwesomeIcon icon={faCheckCircle} className="text-success ms-2" /> : <span className="badge bg-secondary ms-2" style={{fontSize: '0.65rem'}}>Em falta</span>}
 
                       </div>
+
+                      {/* Visualização direta do documento, igual à foto de perfil */}
+                      {selectedDriver.deliveryman?.[doc.key] ? (
+                        <div 
+                          className="my-2 bg-light rounded-3 overflow-hidden border shadow-xs position-relative" 
+                          style={{ width: '100%', height: '140px', cursor: 'pointer' }}
+                          onClick={() => setSelectedImage(getImageUrl(selectedDriver.deliveryman[doc.key]))}
+                          title="Clique para ampliar"
+                        >
+                          <img 
+                            src={getImageUrl(selectedDriver.deliveryman[doc.key])} 
+                            alt={doc.label} 
+                            className="w-100 h-100 object-fit-contain" 
+                          />
+                        </div>
+                      ) : (
+                        <div 
+                          className="my-2 bg-light rounded-3 d-flex justify-content-center align-items-center text-muted border border-dashed" 
+                          style={{ width: '100%', height: '140px' }}
+                        >
+                          <FontAwesomeIcon icon={faImage} size="2x" className="opacity-50" />
+                        </div>
+                      )}
 
                       <div className="mt-auto pt-2">
 
@@ -1268,133 +1348,81 @@ export default function DriversScreen() {
 
               </div>
 
-            </div>
-
-            
-
-            <div className="card-footer bg-white border-top p-4">
-
-              {/* Barra de status atual */}
-
-              <div className="d-flex align-items-center justify-content-between mb-3 p-3 rounded-3 bg-light border">
-
-                <div>
-
-                  <div className="text-muted small fw-bold text-uppercase mb-1">Estado atual da conta</div>
-
-                  <span className={`badge fs-6 rounded-pill px-3 py-2 ${
-
-                    selectedDriver.status === 'Disponível' ? 'bg-success' :
-
-                    selectedDriver.status === 'Pendente' ? 'bg-warning text-dark' :
-
-                    selectedDriver.status === 'Em Entrega' ? 'bg-info' : selectedDriver.status === 'Rejeitado' ? 'bg-danger' : 'bg-secondary'
-
-                  }`}>
-
-                    {selectedDriver.status || 'Pendente'}
-
-                  </span>
-
+              {/* Status e Ações dentro do scroll */}
+              <div className="mt-4 pt-3 border-top">
+                {/* Barra de status atual */}
+                <div className="d-flex align-items-center justify-content-between mb-3 p-3 rounded-3 bg-light border">
+                  <div>
+                    <div className="text-muted small fw-bold text-uppercase mb-1">Estado atual da conta</div>
+                    <span className={`badge fs-6 rounded-pill px-3 py-2 ${
+                      selectedDriver.status === 'Disponível' ? 'bg-success' :
+                      selectedDriver.status === 'Pendente' ? 'bg-warning text-dark' :
+                      selectedDriver.status === 'Em Entrega' ? 'bg-info' : selectedDriver.status === 'Rejeitado' ? 'bg-danger' : 'bg-secondary'
+                    }`}>
+                      {selectedDriver.status || 'Pendente'}
+                    </span>
+                  </div>
+                  <div className="text-muted small text-end">
+                    {selectedDriver.status === 'Disponível' && <span className="text-success fw-bold"><FontAwesomeIcon icon={faCheckCircle} className="me-1" />Conta ativa e operacional</span>}
+                    {(selectedDriver.status === 'Pendente' || !selectedDriver.status) && <span className="text-warning fw-bold"><FontAwesomeIcon icon={faExclamationTriangle} className="me-1" />Aguarda aprovação dos documentos</span>}
+                    {selectedDriver.status === 'Inativo' && <span className="text-danger fw-bold"><FontAwesomeIcon icon={faTimes} className="me-1" />Conta suspensa ou rejeitada</span>}
+                  </div>
                 </div>
 
-                <div className="text-muted small text-end">
-
-                  {selectedDriver.status === 'Disponível' && <span className="text-success fw-bold"><FontAwesomeIcon icon={faCheckCircle} className="me-1" />Conta ativa e operacional</span>}
-
-                  {(selectedDriver.status === 'Pendente' || !selectedDriver.status) && <span className="text-warning fw-bold"><FontAwesomeIcon icon={faExclamationTriangle} className="me-1" />Aguarda aprovação dos documentos</span>}
-
-                  {selectedDriver.status === 'Inativo' && <span className="text-danger fw-bold"><FontAwesomeIcon icon={faTimes} className="me-1" />Conta suspensa ou rejeitada</span>}
-
+                {/* Botões de ação */}
+                <div className="d-flex gap-2 flex-wrap">
+                  <button className="btn btn-outline-secondary rounded-pill px-4 py-2 fw-bold" onClick={() => setShowDetailsModal(false)}>
+                    Fechar Dossier
+                  </button>
+                  <div className="d-flex gap-2 ms-auto flex-wrap">
+                    {selectedDriver.status !== 'Inativo' && (
+                      <button
+                        className="btn btn-danger rounded-pill px-4 py-2 fw-bold shadow-sm"
+                        onClick={() => { if(window.confirm(`Rejeitar e suspender a conta de ${selectedDriver.name}?`)) handleUpdateStatus('Inativo'); }}
+                      >
+                        <FontAwesomeIcon icon={faTimes} className="me-2" /> Rejeitar / Suspender
+                      </button>
+                    )}
+                    {selectedDriver.status !== 'Disponível' && (
+                      <button
+                        className="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm"
+                        onClick={() => handleUpdateStatus('Disponível')}
+                      >
+                        <FontAwesomeIcon icon={faCheckCircle} className="me-2" /> Aprovar Motorista
+                      </button>
+                    )}
+                    {selectedDriver.status === 'Disponível' && (
+                      <button
+                        className="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm text-dark"
+                        onClick={() => { if(window.confirm(`Colocar a conta de ${selectedDriver.name} em modo Pendente?`)) handleUpdateStatus('Pendente'); }}
+                      >
+                        <FontAwesomeIcon icon={faExclamationTriangle} className="me-2" /> Colocar Pendente
+                      </button>
+                    )}
+                    {!selectedDriver.isBanned ? (
+                      <button
+                        className="btn btn-dark rounded-pill px-4 py-2 fw-bold shadow-sm"
+                        onClick={handleInstantBan}
+                      >
+                        <FontAwesomeIcon icon={faShieldAlt} className="me-2" /> Instant Ban
+                      </button>
+                    ) : (
+                      <button
+                        className="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm"
+                        onClick={handleUnban}
+                      >
+                        <FontAwesomeIcon icon={faCheckCircle} className="me-2" /> Readmitir (Aceitar Justificação)
+                      </button>
+                    )}
+                  </div>
                 </div>
-
-              </div>
-
-
-
-              {/* Botões de ação */}
-
-              <div className="d-flex gap-2 flex-wrap">
-
-                <button className="btn btn-outline-secondary rounded-pill px-4 py-2 fw-bold" onClick={() => setShowDetailsModal(false)}>
-
-                  Fechar Dossier
-
-                </button>
-
-                <div className="d-flex gap-2 ms-auto flex-wrap">
-
-                  {selectedDriver.status !== 'Inativo' && (
-
-                    <button
-
-                      className="btn btn-danger rounded-pill px-4 py-2 fw-bold shadow-sm"
-
-                      onClick={() => { if(window.confirm(`Rejeitar e suspender a conta de ${selectedDriver.name}?`)) handleUpdateStatus('Inativo'); }}
-
-                    >
-
-                      <FontAwesomeIcon icon={faTimes} className="me-2" /> Rejeitar / Suspender
-
-                    </button>
-
-                  )}
-
-                  {selectedDriver.status !== 'Disponível' && (
-
-                    <button
-
-                      className="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm"
-
-                      onClick={() => handleUpdateStatus('Disponível')}
-
-                    >
-
-                      <FontAwesomeIcon icon={faCheckCircle} className="me-2" /> Aprovar Motorista
-
-                    </button>
-
-                  )}
-
-                  {selectedDriver.status === 'Disponível' && (
-
-                    <button
-
-                      className="btn btn-warning rounded-pill px-4 py-2 fw-bold shadow-sm text-dark"
-
-                      onClick={() => { if(window.confirm(`Colocar a conta de ${selectedDriver.name} em modo Pendente?`)) handleUpdateStatus('Pendente'); }}
-
-                    >
-
-                      <FontAwesomeIcon icon={faExclamationTriangle} className="me-2" /> Colocar Pendente
-
-                    </button>
-
-                  )}
-
-                  {!selectedDriver.isBanned ? (
-                    <button
-                      className="btn btn-dark rounded-pill px-4 py-2 fw-bold shadow-sm"
-                      onClick={handleInstantBan}
-                    >
-                      <FontAwesomeIcon icon={faShieldAlt} className="me-2" /> Instant Ban
-                    </button>
-                  ) : (
-                    <button
-                      className="btn btn-success rounded-pill px-4 py-2 fw-bold shadow-sm"
-                      onClick={handleUnban}
-                    >
-                      <FontAwesomeIcon icon={faCheckCircle} className="me-2" /> Readmitir (Aceitar Justificação)
-                    </button>
-                  )}
-
-                </div>
-
               </div>
 
             </div>
 
           </div>
+
+        </div>
 
       )}
 

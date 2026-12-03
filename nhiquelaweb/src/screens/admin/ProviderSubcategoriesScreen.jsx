@@ -174,6 +174,7 @@ export default function ProviderSubcategoriesScreen() {
         pricingMode: item.pricingMode || 'AUTO',
         serviceCommission: item.serviceCommission || 0,
         allowNegotiation: item.allowNegotiation || false,
+        maxNegotiationRounds: item.maxNegotiationRounds || 3,
         serviceFee: item.serviceFee || 0,
         order: item.order !== undefined ? item.order : 0,
       });
@@ -194,6 +195,7 @@ export default function ProviderSubcategoriesScreen() {
         pricingMode: 'AUTO',
         serviceCommission: 0,
         allowNegotiation: false,
+        maxNegotiationRounds: 3,
         serviceFee: 0,
         order: 0,
       });
@@ -637,11 +639,12 @@ export default function ProviderSubcategoriesScreen() {
                 </div>
 
                   <div className="mb-4">
-                    <label className="form-label fw-bold small text-muted mb-2">Modo de Preço</label>
-                    <div className="d-flex gap-3">
-                      <div className="form-check">
+                    <label className="form-label fw-bold small text-muted mb-3">Modo de Preço</label>
+                    <div className="d-flex flex-column gap-3">
+                      
+                      <div className="form-check custom-radio-box border p-3 rounded-3 bg-white shadow-sm cursor-pointer" onClick={() => setFormData({ ...formData, pricingMode: 'AUTO' })}>
                         <input
-                          className="form-check-input"
+                          className="form-check-input mt-1"
                           type="radio"
                           name="pricingMode"
                           id="pricingModeAuto"
@@ -649,13 +652,15 @@ export default function ProviderSubcategoriesScreen() {
                           checked={formData.pricingMode === 'AUTO'}
                           onChange={e => setFormData({ ...formData, pricingMode: e.target.value })}
                         />
-                        <label className="form-check-label" htmlFor="pricingModeAuto">
-                          Calculado pela Plataforma
+                        <label className="form-check-label ms-2 w-100 cursor-pointer" htmlFor="pricingModeAuto">
+                          <span className="fw-bold d-block text-dark">Calculado pela Plataforma</span>
+                          <span className="small text-muted d-block mt-1">O valor da comissão é calculado automaticamente apenas com base no valor da deslocação.</span>
                         </label>
                       </div>
-                      <div className="form-check">
+
+                      <div className="form-check custom-radio-box border p-3 rounded-3 bg-white shadow-sm cursor-pointer" onClick={() => setFormData({ ...formData, pricingMode: 'PROVIDER_DEFINED' })}>
                         <input
-                          className="form-check-input"
+                          className="form-check-input mt-1"
                           type="radio"
                           name="pricingMode"
                           id="pricingModeProvider"
@@ -663,10 +668,28 @@ export default function ProviderSubcategoriesScreen() {
                           checked={formData.pricingMode === 'PROVIDER_DEFINED'}
                           onChange={e => setFormData({ ...formData, pricingMode: e.target.value })}
                         />
-                        <label className="form-check-label" htmlFor="pricingModeProvider">
-                          Definido pelo Prestador
+                        <label className="form-check-label ms-2 w-100 cursor-pointer" htmlFor="pricingModeProvider">
+                          <span className="fw-bold d-block text-dark">Definido pelo Prestador</span>
+                          <span className="small text-muted d-block mt-1">O prestador define o preço e a percentagem da comissão incide exclusivamente sobre o valor do prestador.</span>
                         </label>
                       </div>
+
+                      <div className="form-check custom-radio-box border p-3 rounded-3 bg-white shadow-sm cursor-pointer" onClick={() => setFormData({ ...formData, pricingMode: 'AUTO_PLUS_PROVIDER' })}>
+                        <input
+                          className="form-check-input mt-1"
+                          type="radio"
+                          name="pricingMode"
+                          id="pricingModeAutoPlusProvider"
+                          value="AUTO_PLUS_PROVIDER"
+                          checked={formData.pricingMode === 'AUTO_PLUS_PROVIDER'}
+                          onChange={e => setFormData({ ...formData, pricingMode: e.target.value })}
+                        />
+                        <label className="form-check-label ms-2 w-100 cursor-pointer" htmlFor="pricingModeAutoPlusProvider">
+                          <span className="fw-bold d-block text-dark">Calculado + Prestador</span>
+                          <span className="small text-muted d-block mt-1">O sistema calcula o valor da deslocação + valor do prestador, e a comissão (%) é deduzida sobre o valor total acumulado.</span>
+                        </label>
+                      </div>
+
                     </div>
                   </div>
 
@@ -697,6 +720,20 @@ export default function ProviderSubcategoriesScreen() {
                       Permite Negociação?
                     </label>
                   </div>
+
+                  {formData.allowNegotiation && (
+                    <div className="mb-3 ms-4 ps-1">
+                      <label className="form-label fw-bold small text-muted mb-1">Limite de Rondas de Negociação</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="10"
+                        className="form-control bg-light border-0 py-2 rounded-3"
+                        value={formData.maxNegotiationRounds || 3}
+                        onChange={e => setFormData({ ...formData, maxNegotiationRounds: Math.max(1, parseInt(e.target.value, 10) || 1) })}
+                      />
+                    </div>
+                  )}
 
                   <div className="form-check mb-2">
                   <input

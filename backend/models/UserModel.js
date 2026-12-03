@@ -16,7 +16,15 @@ const modelSchema = new mongoose.Schema({
     isAdmin: { type: Boolean, default: false },
     isDeliveryMan: { type: Boolean, default: false },
     isSeller: { type: Boolean, default: false },
-    roleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Role' }, // Nova referência para Role dinâmica
+    isOperator: { type: Boolean, default: false },
+    isPartner: { type: Boolean, default: false },
+    role: {
+        type: String,
+        enum: ['CLIENT', 'DRIVER', 'SELLER', 'OPERATOR', 'PARTNER', 'ADMIN'],
+        default: 'CLIENT'
+    },
+    roleId: { type: mongoose.Schema.Types.ObjectId, ref: 'Role' }, // Referência para Role dinâmica
+    partnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Partner', default: null }, // Vinculação a um parceiro único
     preferredPaymentMethod: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentMethod' },
     // Reputation counters (denormalized for fast access)
     totalOrders: { type: Number, default: 0 },
@@ -58,6 +66,7 @@ const modelSchema = new mongoose.Schema({
     zones: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Zone' }],
     assignedEstablishments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // References sellers/stores where the shopper works
     deviceToken: { type: String },
+    registeredFrom: { type: String, default: 'unknown' },
     seller: {
         name: { type: String },
         logo: { type: String },
@@ -65,11 +74,12 @@ const modelSchema = new mongoose.Schema({
         rating: { type: Number, default: 0, },
         numReviews: { type: Number, default: 0, },
         province: { type: mongoose.Schema.Types.ObjectId, ref: 'Province', default: null },
-        tipoEstabelecimento: { type: mongoose.Schema.Types.ObjectId, ref: 'EstablishmentType', default: null },
+        tipoEstabelecimento: { type: mongoose.Schema.Types.ObjectId, ref: 'ProviderSubcategory', default: null },
         address: { type: String },
         latitude: { type: String },
         longitude: { type: String },
-        openstore: { type: Boolean },
+        openstore: { type: Boolean, default: false },
+        storeStatus: { type: String, enum: ['OPEN', 'CLOSED_BY_SUPPLIER', 'CLOSED_LOW_BALANCE', 'SUSPENDED', 'BLOCKED'], default: 'CLOSED_BY_SUPPLIER' },
         workDayAndTime: [
             {
                 dayNumber: Number,
@@ -87,6 +97,12 @@ const modelSchema = new mongoose.Schema({
 
         alternativeAccountType: { type: String },
         alternativeAccountNumber: { type: Number },
+        bankAccount: { type: String, default: '' },
+        
+        hasUsedFreeSale: { type: Boolean, default: false },
+        free_sale_available: { type: Boolean, default: true },
+        free_sale_used: { type: Boolean, default: false },
+        free_sale_used_at: { type: Date, default: null }
     },
     deliveryman: {
         photo: { type: String },
@@ -156,6 +172,18 @@ const modelSchema = new mongoose.Schema({
     }
 }, {
     timestamps: true
+});
+
+// Fix old corrupted boolean values for register_conformance
+modelSchema.pre('save', function(next) {
+  if (this.deliveryman && this.deliveryman.register_conformance) {
+    if (this.deliveryman.register_conformance === 'true' || this.deliveryman.register_conformance === true) {
+      this.deliveryman.register_conformance = 'CONFORMANCE';
+    } else if (this.deliveryman.register_conformance === 'false' || this.deliveryman.register_conformance === false) {
+      this.deliveryman.register_conformance = 'INCONFORMANCE';
+    }
+  }
+  next();
 });
 
 // Adicionar índice 2dsphere para pesquisas geoespaciais eficientes

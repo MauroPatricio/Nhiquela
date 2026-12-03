@@ -1,4 +1,12 @@
 import 'express-async-errors';
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.log('⚠️ Unhandled Rejection:', reason?.message || reason);
+});
+process.on('uncaughtException', (error) => {
+  console.log('⚠️ Uncaught Exception:', error?.message || error);
+});
+
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
@@ -12,6 +20,7 @@ import seedRoutes from './routes/seedRoutes.js';
 import productRoutes from './routes/productRoutes.js';
 import userRouter from './routes/userRoutes.js';
 import orderRouter from './routes/orderRoutes.js';
+import orderChatRouter from './routes/orderChatRoutes.js';
 import uploadRouter from './routes/uploadRoutes.js';
 import http from 'http';
 import { Server } from 'socket.io';
@@ -28,6 +37,7 @@ import colorRoutes from './routes/colorRoutes.js';
 import sizeRoutes from './routes/sizeRoutes.js';
 import paymentRoutes from './routes/paymentRoutes.js';
 import requestServiceRoutes from './routes/requestServiceRoutes.js';
+import osrmRoutes from './routes/osrmRoutes.js';
 import bodyParser from 'body-parser';
 import cartRoutes from './routes/cartRoutes.js';
 import { fileURLToPath } from 'url';
@@ -73,22 +83,47 @@ import appConfigRouter from './routes/appConfigRoutes.js';
 import { initScheduledOrderService } from './services/scheduledOrderService.js';
 
 
+import cargoTypeRoutes from './routes/cargoTypeRoutes.js';
+import fleetRouter from './routes/fleetRoutes.js';
+import importRoutes from './modules/import/routes/importRoutes.js';
+
 // Conectar ao MongoDB
 mongoose
   .connect(process.env.MONGODB_URI, {
-    serverSelectionTimeoutMS: 30000, // ? 30 segundos timeout
-    socketTimeoutMS: 45000, // ? 45 segundos socket
+    serverSelectionTimeoutMS: 30000, // 30 segundos timeout para seleção de servidor
+    socketTimeoutMS: 45000, // 45 segundos socket
+    connectTimeoutMS: 30000, // 30 segundos tempo limite de conexão inicial
+    heartbeatFrequencyMS: 30000, // Evita clearing de pool por oscilação de pings no Atlas (30s)
     maxPoolSize: 100, // Elevado para 100 para produção
-    minPoolSize: 5, // ? Mnimo de conexes
-    retryWrites: true, // ? Re-tentar escritas
-    w: 'majority' // ? Write concern
+    minPoolSize: 5, // Mínimo de conexões
+    retryWrites: true, // Re-tentar escritas em caso de falha de rede
+    retryReads: true, // Re-tentar leituras em caso de falha de rede
+    w: 'majority' // Write concern
   })
-  .then(() => {
+  .then(async () => {
     console.log('? Conectei me ao MongoDB com SUCESSO');
+    try {
+      const CargoType = (await import('./models/CargoTypeModel.js')).default;
+      const count = await CargoType.countDocuments();
+      if (count === 0) {
+        await CargoType.insertMany([
+          { name: 'Carga Geral & Encomendas', icon: '📦', description: 'Encomendas padrão, caixas e pacotes gerais', order: 1 },
+          { name: 'Contentores & Mercadoria Portuária', icon: '🏗️', description: 'Contentores marítimos e carga pesada portuária', order: 2 },
+          { name: 'Produtos Agrícolas nas Machambas', icon: '🌾', description: 'Colheitas, sacos de cereais e produtos agrícolas', order: 3 },
+          { name: 'Maquinaria Pesada & Construção', icon: '🚜', description: 'Equipamentos de construção e máquinas industriais', order: 4 },
+          { name: 'Mudanças Residenciais / Escritório', icon: '🛋️', description: 'Móveis, mudanças de casa e escritório', order: 5 }
+        ]);
+        console.log('✓ Tipos de Carga iniciais criados com sucesso.');
+      }
+    } catch (e) {
+      console.error('Erro ao semear tipos de carga:', e.message);
+    }
   })
   .catch((err) => {
-    console.log('? ERRO INICIAL MongoDB:', err.message);
-    process.exit(1); // Exit if initial connection fails so nodemon/pm2 restarts it
+    console.log('⚠️ AVISO INICIAL MongoDB:', err.message);
+    if (process.env.NODE_ENV === 'production') {
+      process.exit(1);
+    }
   });
 
 mongoose.connection.on('disconnected', () => {
@@ -108,9 +143,10 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use(cors({
-  origin: process.env.NODE_ENV === 'production' 
-    ? [process.env.BASE_URL, 'https://nhiquelaservicos.com', 'https://www.nhiquelaservicos.com'] 
-    : '*',
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    return callback(null, origin);
+  },
   credentials: true
 }));
 
@@ -119,11 +155,11 @@ app.use(cors({
 app.use(helmet());
 app.use(helmet.crossOriginResourcePolicy({ policy: "cross-origin" })); // Permite carregar imagens de outros domnios
 
-// Rate Limiting (Bloqueia DDoS e ataques de fora bruta)
+// Rate Limiting (Bloqueia DDoS e ataques de força bruta)
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutos
-  max: 800, // Proteção DDoS ativa em produção
-  message: { message: 'Muitas requisições deste IP, tente novamente mais tarde.' }
+  max: process.env.NODE_ENV === 'production' ? 800 : 100000, // Proteção DDoS ativa em produção, mas liberto no dev
+  message: 'Muitas requisições deste IP, por favor tente novamente após 15 minutos.'
 });
 app.use('/api', limiter); // Aplica o limitador a todas as rotas de API
 
@@ -140,22 +176,29 @@ import vehicleColorRoutes from './routes/vehicleColorRoutes.js';
 import incidentRoutes from './routes/incidentRoutes.js';
 import marketingRoutes from './routes/marketingRoutes.js';
 import settingsRoutes from './routes/settingsRoutes.js';
+import paymentAccountRoutes from './routes/paymentAccountRoutes.js';
 import pricingRoutes from './routes/pricingRoutes.js';
 
 import serviceCatalogRoutes from './routes/serviceCatalogRoutes.js';
 import serviceRequestRoutes from './routes/serviceRequestRoutes.js';
 import roleRouter from './routes/roleRoutes.js';
 import supportRouter from './routes/supportRoutes.js';
+import partnerRouter from './routes/partnerRoutes.js';
+import deliveryOrderRouter from './routes/deliveryOrderRoutes.js';
 
 // Serve uploaded files statically
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 // Mount API routers under the '/api' namespace
+app.use('/api/delivery-orders', deliveryOrderRouter);
+app.use('/api/partners', partnerRouter);
 app.use('/api/catalog', serviceCatalogRoutes);
 app.use('/api/service-requests', serviceRequestRoutes);
 app.use('/api/seed', seedRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/users', userRouter);
 app.use('/api/orders', orderRouter);
+app.use('/api/order-chats', orderChatRouter);
+app.use('/api/keys/paypal', (req, res) => { res.send(process.env.PAYPAL_CLIENT_ID || 'sb'); });
 app.use('/api/upload', uploadRouter);
 app.use('/api/categories', categoryRouter);
 app.use('/api/subcategories', subcategoryRouter);
@@ -176,9 +219,11 @@ app.use('/api/colors', colorRoutes);
 app.use('/api/sizes', sizeRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/request-service', requestServiceRoutes);
+app.use('/api/request-services', requestServiceRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/tipo-estabelecimento', tipoEstabelecimentoRoutes);
 app.use('/api/establishment-types', establishmentTypeRoutes);
+app.use('/api/osrm', osrmRoutes);
 app.use('/api/trip-chat', tripChatRouter);
 app.use('/api/notifications', notificationRouter);
 app.use('/api/payments-emola', paymentRouterEmola);
@@ -194,14 +239,18 @@ app.use('/api/drivers', driverRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/vehicle-types', vehicleTypeRoutes);
+app.use('/api/cargo-types', cargoTypeRoutes);
 app.use('/api/vehicle-colors', vehicleColorRoutes);
 app.use('/api/incidents', incidentRoutes);
 app.use('/api/marketing', marketingRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/payment-accounts', paymentAccountRoutes);
 app.use('/api/pricing', pricingRoutes);
 app.use('/api/routing', routingRoutes);
 app.use('/api/support', supportRouter);
 app.use('/api/roles', roleRouter);
+app.use('/api/fleet', fleetRouter);
+app.use('/api/import', importRoutes); // Módulo de Importações e Simulador Inteligente
 app.use('/api/system/app-config', appConfigRouter);
 
 // 🔧 DEBUG: endpoint para testar emissão de socket e ver utilizadores ligados
@@ -234,6 +283,9 @@ app.get('/api/debug/emit-test/:driverId', (req, res) => {
 // Error handling middleware
 app.use((err, req, res, next) => {
   console.log(err);
+  try {
+    require('fs').appendFileSync('d:/Projectos/Nhiquela/backend/error_log.txt', new Date().toISOString() + ' ' + req.url + '\n' + (err.stack || err.message) + '\n\n');
+  } catch(e) {}
   res.status(500).send({ message: err.message });
 });
 
@@ -242,7 +294,13 @@ let pubClient;
 
 // Iniciar serviço de agendamento automático de pedidos
 if (process.env.NODE_ENV !== 'test') {
-  const io = new Server(httpServer, { cors: { origin: '*' } });
+  const io = new Server(httpServer, {
+    cors: {
+      origin: (origin, callback) => callback(null, origin || '*'),
+      methods: ['GET', 'POST'],
+      credentials: true
+    }
+  });
   app.set('io', io);
 
   // Redis Adapter Configuration
@@ -272,11 +330,15 @@ if (process.env.NODE_ENV !== 'test') {
   } catch (err) {
     console.error('⚠️ Could not connect to Redis. Falling back to in-memory Socket.io', err.message);
     if (pubClient) {
-      pubClient.disconnect().catch(() => {});
+      try {
+        if (pubClient.isOpen) await pubClient.disconnect();
+      } catch (e) {}
       pubClient = null;
     }
     if (subClient) {
-      subClient.disconnect().catch(() => {});
+      try {
+        if (subClient.isOpen) await subClient.disconnect();
+      } catch (e) {}
     }
   }
 
@@ -316,17 +378,25 @@ if (process.env.NODE_ENV !== 'test') {
 
       const userId = user._id || user.id;
       if (userId) {
-        const dbUser = await User.findById(userId).select('isDeliveryMan name');
+        // Universal room for this specific user
+        socket.join(`user_${userId}`);
+        
+        const dbUser = await User.findById(userId).select('isDeliveryMan isSeller name');
         if (dbUser && dbUser.isDeliveryMan) {
           const driverRoom = `driver_${userId}`;
           socket.join(driverRoom);
           console.log(`✅ Motorista ${dbUser.name} (${userId}) entrou na sala ${driverRoom}`);
-          // Garantir que a variavel user reflete o estado real para o resto do codigo
           user.isDeliveryMan = true;
+          user.name = dbUser.name || user.name;
+        } else if (dbUser && dbUser.isSeller) {
+          const sellerRoom = `seller_${userId}`;
+          socket.join(sellerRoom);
+          console.log(`✅ Fornecedor ${dbUser.name} (${userId}) entrou na sala ${sellerRoom}`);
+          user.isSeller = true;
           user.name = dbUser.name || user.name;
         } else {
           const userName = dbUser ? dbUser.name : (user.name || 'Desconhecido');
-          console.log(`ℹ️  onLogin recebido de ${userName} — isDeliveryMan: ${user.isDeliveryMan || false}, _id: ${userId}`);
+          console.log(`ℹ️ onLogin recebido de ${userName} — _id: ${userId}`);
         }
       }
 
@@ -355,6 +425,14 @@ if (process.env.NODE_ENV !== 'test') {
         const roomName = `order_${data.orderId}`;
         socket.join(roomName);
         console.log(`Socket ${socket.id} joined room ${roomName}`);
+      }
+    });
+
+    socket.on('joinOrderRoom', (orderId) => {
+      if (orderId) {
+        const roomName = `order_chat_${orderId}`;
+        socket.join(roomName);
+        console.log(`Socket ${socket.id} joined order chat room ${roomName}`);
       }
     });
     

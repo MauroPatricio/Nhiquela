@@ -3,17 +3,18 @@
 
 export const COLORS = {
   // Fundos
-  background: '#0D0D14',
-  surface: '#1A1A2E',
-  surface2: '#16213E',
-  surface3: '#0F3460',
-  surfaceCard: '#1E1E32',
+  background: '#FFFFFF',
+  surface: '#F8F9FA',
+  surface2: '#F3F4F6',
+  surface3: '#E5E7EB',
+  surfaceCard: '#FFFFFF',
 
   // Marca
   primary: '#7F00FF',
   primaryLight: '#A855F7',
   primaryDark: '#5B00B5',
   primaryGlow: 'rgba(127, 0, 255, 0.15)',
+  primaryTransparent: 'rgba(127, 0, 255, 0.3)',
 
   // Accent
   accent: '#00D4FF',
@@ -30,14 +31,15 @@ export const COLORS = {
   infoBg: 'rgba(0, 122, 255, 0.12)',
 
   // Texto
-  text: '#FFFFFF',
-  textSecondary: '#A0A0B5',
-  textMuted: '#6B6B80',
-  textInverse: '#0D0D14',
+  text: '#111827',
+  textSecondary: '#4B5563',
+  textMuted: '#9CA3AF',
+  textInverse: '#FFFFFF',
 
-  // Bordas
-  border: '#2A2A4A',
-  borderLight: 'rgba(255, 255, 255, 0.08)',
+  // Bordas e Glass
+  border: '#E5E7EB',
+  borderLight: 'rgba(0, 0, 0, 0.08)',
+  glassBg: 'rgba(255, 255, 255, 0.85)',
 
   // Status pedidos
   statusPendente: '#FF9F0A',
@@ -69,26 +71,33 @@ export const FONTS = {
 
 export const SHADOWS = {
   sm: {
-    shadowColor: '#7F00FF',
+    shadowColor: COLORS.primary,
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 3,
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 2,
   },
   md: {
-    shadowColor: '#7F00FF',
+    shadowColor: COLORS.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 6,
+    shadowRadius: 6,
+    elevation: 4,
   },
   lg: {
-    shadowColor: '#7F00FF',
-    shadowOffset: { width: 0, height: 8 },
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.3,
-    shadowRadius: 16,
-    elevation: 10,
+    shadowRadius: 10,
+    elevation: 8,
   },
+  glow: {
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 10,
+  }
 };
 
 export const RADIUS = {
@@ -139,10 +148,19 @@ export const COMMON_STYLES = {
   },
   card: {
     backgroundColor: COLORS.surfaceCard,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     padding: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
+    ...SHADOWS.md,
+  },
+  glassCard: {
+    backgroundColor: COLORS.glassBg,
+    borderRadius: RADIUS.lg,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+    overflow: 'hidden',
     ...SHADOWS.sm,
   },
   input: {
@@ -153,32 +171,50 @@ export const COMMON_STYLES = {
     color: COLORS.text,
     fontSize: SIZES.base,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.borderLight,
+  },
+  inputFocus: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surface,
   },
   primaryButton: {
     backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.sm,
-    paddingVertical: 15,
+    borderRadius: RADIUS.full,
+    paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    ...SHADOWS.md,
+    ...SHADOWS.glow,
   },
   primaryButtonText: {
-    color: COLORS.text,
+    color: COLORS.textInverse,
     fontSize: SIZES.base,
     fontWeight: '700',
     letterSpacing: 0.5,
+  },
+  secondaryButton: {
+    backgroundColor: COLORS.surface2,
+    borderRadius: RADIUS.full,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  secondaryButtonText: {
+    color: COLORS.text,
+    fontSize: SIZES.base,
+    fontWeight: '600',
   },
   sectionTitle: {
     fontSize: SIZES.lg,
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 12,
+    marginBottom: 16,
   },
   label: {
     fontSize: SIZES.sm,
     color: COLORS.textSecondary,
-    marginBottom: 6,
-    fontWeight: '500',
+    marginBottom: 8,
+    fontWeight: '600',
   },
 };

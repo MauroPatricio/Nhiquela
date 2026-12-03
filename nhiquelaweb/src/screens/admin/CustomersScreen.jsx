@@ -86,7 +86,7 @@ export default function CustomersScreen() {
       <div className="card shadow-sm-custom border-0 rounded-4">
         <div className="card-body p-0">
           <div className="table-responsive">
-            <table className="table table-hover align-middle m-0">
+            <table className="table table-hover align-middle m-0 text-nowrap">
               <thead className="bg-light">
                 <tr>
                   <th className="border-0 text-muted py-3 px-4 rounded-start-4">Cliente / Contacto</th>
@@ -142,7 +142,7 @@ export default function CustomersScreen() {
                     </td>
                     <td>
                       <div className="text-dark fw-bold"><FontAwesomeIcon icon={faCalendarAlt} className="text-muted me-2" />
-                        {new Date(customer.joinedAt || Date.now()).toLocaleDateString('pt-PT')}
+                        {new Date(customer.createdAt || customer.joinedAt || Date.now()).toLocaleDateString('pt-PT')}
                       </div>
                     </td>
                     <td>
@@ -151,21 +151,23 @@ export default function CustomersScreen() {
                         {!customer.isBanned ? 'Ativo' : 'Bloqueado'}
                       </span>
                     </td>
-                    <td className="text-end px-4">
-                      <button className="btn btn-sm btn-light text-primary-custom rounded-3 shadow-sm me-2 border" onClick={() => setSelectedCustomer(customer)} title="Ver Detalhes">
-                        <FontAwesomeIcon icon={faEye} />
-                      </button>
-                      <button 
-                        className={`btn btn-sm me-2 rounded-3 shadow-sm fw-bold ${!customer.isBanned ? 'btn-outline-danger' : 'btn-success'}`}
-                        onClick={() => handleToggleStatus(customer)}
-                        title={!customer.isBanned ? "Bloquear Conta" : "Desbloquear Conta"}
-                      >
-                        <FontAwesomeIcon icon={!customer.isBanned ? faBan : faUserShield} className="me-1" />
-                        {!customer.isBanned ? 'Bloquear' : 'Desbloquear'}
-                      </button>
-                      <button className="btn btn-sm btn-light text-danger rounded-3 shadow-sm" onClick={() => handleDelete(customer._id)} title="Eliminar Definitivamente">
-                        <FontAwesomeIcon icon={faTrash} />
-                      </button>
+                    <td className="text-end px-4 text-nowrap">
+                      <div className="d-inline-flex align-items-center justify-content-end gap-1 text-nowrap">
+                        <button className="btn btn-sm btn-light text-primary-custom rounded-3 shadow-sm border" onClick={() => setSelectedCustomer(customer)} title="Ver Detalhes">
+                          <FontAwesomeIcon icon={faEye} />
+                        </button>
+                        <button 
+                          className={`btn btn-sm rounded-3 shadow-sm fw-bold ${!customer.isBanned ? 'btn-outline-danger' : 'btn-success'}`}
+                          onClick={() => handleToggleStatus(customer)}
+                          title={!customer.isBanned ? "Bloquear Conta" : "Desbloquear Conta"}
+                        >
+                          <FontAwesomeIcon icon={!customer.isBanned ? faBan : faUserShield} className="me-1" />
+                          {!customer.isBanned ? 'Bloquear' : 'Desbloquear'}
+                        </button>
+                        <button className="btn btn-sm btn-light text-danger rounded-3 shadow-sm" onClick={() => handleDelete(customer._id)} title="Eliminar Definitivamente">
+                          <FontAwesomeIcon icon={faTrash} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -242,7 +244,7 @@ export default function CustomersScreen() {
                   <div className="col-6">
                     <div className="border rounded-3 p-3 text-center bg-white h-100">
                       <div className="text-muted small fw-bold mb-1">Membro Desde</div>
-                      <div className="fw-bold m-0 text-dark fs-5">{new Date(selectedCustomer.joinedAt || Date.now()).toLocaleDateString('pt-PT')}</div>
+                      <div className="fw-bold m-0 text-dark fs-5">{new Date(selectedCustomer.createdAt || selectedCustomer.joinedAt || Date.now()).toLocaleDateString('pt-PT')}</div>
                     </div>
                   </div>
                 </div>

@@ -21,7 +21,8 @@
     ],
     "platforms": [
       "ios",
-      "android"
+      "android",
+      "web"
     ],
     "android": {
       "package": "com.mpatricio.nhiquelaa",
@@ -42,14 +43,14 @@
         "WAKE_LOCK",
         "VIBRATE",
         "RECEIVE_BOOT_COMPLETED",
-        "FOREGROUND_SERVICE",
         "POST_NOTIFICATIONS"
       ],
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyBipLnxa_lqw1IUKqQovRe_oQpeVvjGZ4s"
         }
-      }
+      },
+      "usesCleartextTraffic": true
     },
     "notification": {
       "icon": "./assets/nhiquela2.png",
@@ -74,6 +75,16 @@
       }
     },
     "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Nhiquela",
+      "shortName": "Nhiquela",
+      "description": "Compras, entregas e serviços em Moçambique num só aplicativo.",
+      "themeColor": "#7F00FF",
+      "backgroundColor": "#ffffff",
+      "display": "standalone",
+      "orientation": "portrait",
+      "startUrl": "/",
       "favicon": "./assets/nhiquela2.png"
     },
     "plugins": [
@@ -95,9 +106,9 @@
         {
           "android": {
             "softwareKeyboardLayoutMode": "pan",
-            "compileSdkVersion": 35,
-            "targetSdkVersion": 35,
-            "buildToolsVersion": "35.0.0"
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "buildToolsVersion": "36.0.0"
           },
           "ios": {
             "deploymentTarget": "15.1"
@@ -105,7 +116,8 @@
         }
       ],
       "expo-font",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "./withCustomGradleHook"
     ],
     "extra": {
       "googleMapsApiKey": "AIzaSyBipLnxa_lqw1IUKqQovRe_oQpeVvjGZ4s",

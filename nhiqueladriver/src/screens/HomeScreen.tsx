@@ -13,10 +13,12 @@ import {
   Switch,
   Vibration,
   AppState,
+  RefreshControl,
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Audio } from "expo-av";
+import { useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -33,12 +35,14 @@ import * as Location from "expo-location";
 import { startBackgroundLocationUpdates, stopBackgroundLocationUpdates } from '../services/LocationService';
 import { useAuth } from "../context/AuthContext";
 import TripCard from "../components/TripCard";
+import * as Notifications from 'expo-notifications';
 import LocationConsentModal from "../components/LocationConsentModal";
 import { API_BASE_URL } from "../api/apiConfig";
 import api from "../api/apiConfig";
 import { ENDPOINTS } from "../api/endpoints";
 import { showMessage } from "react-native-flash-message";
 import { Trip, WebSocketOrderData, LocationData } from "../types";
+import { startFleetTracking, stopFleetTracking } from '../services/fleetTrackingManager';
 
 type Props = {
   navigation: NativeStackNavigationProp<any>;
@@ -50,11 +54,12 @@ type WebSocketError = {
   code?: string;
 };
 
-export default function HomeScreen({ navigation }: any) {
+export default function HomeScreen({ navigation, route }: any) {
   const [allTrips, setAllTrips] = useState<Trip[]>([]);
   const [acceptedTrip, setAcceptedTrip] = useState<Trip | null>(null);
   const [routeSummary, setRouteSummary] = useState<Trip | null>(null);
   const [alertSound, setAlertSound] = useState<Audio.Sound | null>(null);
+  const soundRef = useRef<Audio.Sound | null>(null);
 
   const [blinkAnim] = useState(new Animated.Value(0));
   const [isTripStarted, setIsTripStarted] = useState(false);
@@ -75,6 +80,7 @@ export default function HomeScreen({ navigation }: any) {
   const [errorModal, setErrorModal] = useState<{ visible: boolean; message: string }>({ visible: false, message: '' });
   
   const [isToggling, setIsToggling] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [showTripAcceptedModal, setShowTripAcceptedModal] = useState(false);
   const [showOrderTakenModal, setShowOrderTakenModal] = useState(false);
   const [tripToStart, setTripToStart] = useState<Trip | null>(null);
@@ -87,6 +93,7 @@ export default function HomeScreen({ navigation }: any) {
   const [tripToCancelId, setTripToCancelId] = useState<string | null>(null);
   const [showLocationConsentModal, setShowLocationConsentModal] = useState(false);
   const [pendingToggleValue, setPendingToggleValue] = useState<boolean | null>(null);
+
 
   // Load alert sound
   useEffect(() => {
@@ -108,6 +115,7 @@ export default function HomeScreen({ navigation }: any) {
         await sound.setVolumeAsync(1.0);
         await sound.setIsLoopingAsync(true);
         soundObj = sound;
+        soundRef.current = sound;
         setAlertSound(sound);
       } catch (e) {
         console.log("Erro ao carregar som de alerta:", e);
@@ -119,27 +127,96 @@ export default function HomeScreen({ navigation }: any) {
     };
   }, []);
 
+  const [activeNegotiatingId, setActiveNegotiatingId] = useState<string | null>(null);
+  const activeNegotiatingIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activeNegotiatingIdRef.current = activeNegotiatingId;
+  }, [activeNegotiatingId]);
+
   // Play/Stop sound depending on pending trips
   useEffect(() => {
-    if (alertSound) {
-      const hasPending = allTrips.some(t => (t.stepStatus === 1 || t.stepStatus === 3));
-      if (hasPending && user?.availability === 'active') {
-        alertSound.playAsync();
-        // Vibrate repeatedly (Wait 500ms, Vibrate 1000ms, Wait 500ms)
-        const PATTERN = [500, 1000, 500];
-        Vibration.vibrate(PATTERN, true); // true for looping
-      } else {
-        alertSound.stopAsync();
-        Vibration.cancel();
+    const hasPending = allTrips.some(t => {
+      const tAny = t as any;
+      const isNeg = 
+        (tAny.negotiationState && tAny.negotiationState !== 'NONE') ||
+        (tAny.originalData?.negotiationState && tAny.originalData?.negotiationState !== 'NONE') ||
+        (tAny.negotiationHistory && tAny.negotiationHistory.length > 0) ||
+        (tAny.originalData?.negotiationHistory && tAny.originalData?.negotiationHistory.length > 0) ||
+        tAny.isNegotiating === true ||
+        activeNegotiatingId === t.id ||
+        activeNegotiatingId === tAny._id;
+
+      return (t.stepStatus === 1 || t.stepStatus === 3) && !isNeg;
+    });
+
+    if (hasPending && user?.availability === 'active' && !activeNegotiatingId) {
+      if (alertSound) {
+        alertSound.playAsync().catch(() => {});
       }
+      if (soundRef.current) {
+        soundRef.current.playAsync().catch(() => {});
+      }
+      const PATTERN = [500, 1000, 500];
+      Vibration.vibrate(PATTERN, true); // true for looping
+    } else {
+      if (alertSound) {
+        alertSound.stopAsync().catch(() => {});
+      }
+      if (soundRef.current) {
+        soundRef.current.stopAsync().catch(() => {});
+      }
+      Vibration.cancel();
     }
     
     return () => {
       Vibration.cancel();
     };
-  }, [allTrips, alertSound, user?.availability]);
+  }, [allTrips, alertSound, user?.availability, activeNegotiatingId]);
 
   const isMounted = useRef(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      async function syncUserStatus() {
+        try {
+          const token = await AsyncStorage.getItem('authToken');
+          if (token) {
+            const res = await fetch(`${API_BASE_URL}/drivers/me`, {
+              headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) {
+              const latestUser = await res.json();
+              if (latestUser && updateUser) {
+                updateUser(latestUser);
+                await AsyncStorage.setItem('@app:user', JSON.stringify(latestUser));
+              }
+            }
+          }
+        } catch (e) {
+          console.log('Erro ao sincronizar perfil do motorista:', e);
+        }
+      }
+      syncUserStatus();
+    }, [updateUser])
+  );
+
+  // 🔥 PROCESSAR AÇÕES AUTOMÁTICAS VINDAS DA NOTIFICAÇÃO PUSH
+  useEffect(() => {
+    if (route?.params?.autoAccept && route.params?.orderId) {
+      console.log('⚡ Auto-aceitando viagem via push action:', route.params.orderId);
+      // O acceptTrip precisa do ID. Como o acceptTrip procura no allTrips,
+      // devemos chamar acceptTrip diretamente.
+      acceptTrip(route.params.orderId);
+      // Limpar o parâmetro para não rodar em loop se a tela for recarregada
+      navigation.setParams({ autoAccept: undefined });
+    }
+    
+    if (route?.params?.autoReject && route.params?.orderId) {
+      console.log('⚡ Removendo viagem da lista (auto-reject):', route.params.orderId);
+      setAllTrips(prev => prev.filter(t => t.id !== route.params.orderId));
+      navigation.setParams({ autoReject: undefined });
+    }
+  }, [route?.params?.autoAccept, route?.params?.autoReject, route?.params?.orderId]);
 
   // 🔥 OBTER E COMPARTILHAR LOCALIZAÇÃO EM TEMPO REAL
   const startLocationSharing = async () => {
@@ -169,19 +246,23 @@ export default function HomeScreen({ navigation }: any) {
   // 🔥 VERIFICAR APROVAÇÃO DO MOTORISTA
   const checkDriverApproval = async () => {
     try {
-      // Verifica os dois campos: status (novo) e register_conformance (legado)
+      // Verifica status (novo), availability e register_conformance (legado)
       const driverStatus = user?.status;
       const conformance = user?.deliveryman?.register_conformance;
+      const availability = user?.availability;
 
       const isApproved =
+        user?.isApproved === true ||
         driverStatus === 'Disponível' ||
         driverStatus === 'Em Entrega' ||
+        driverStatus === 'ONLINE' ||
+        driverStatus === 'OFFLINE' ||
+        driverStatus === 'Online' ||
+        driverStatus === 'Ativo' ||
+        driverStatus === 'ACTIVE' ||
+        availability === 'active' ||
+        availability === 'paused' ||
         conformance === 'CONFORMANCE';
-
-      const isPending =
-        !driverStatus ||
-        driverStatus === 'Pendente' ||
-        conformance === 'PENDING_CONFORMANCE';
 
       setIsDriverApproved(isApproved);
 
@@ -203,37 +284,42 @@ export default function HomeScreen({ navigation }: any) {
     }
   };
 
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
   // 🔥 CONFIGURAR WEBSOCKET PARA TEMPO REAL
   const setupWebSocket = async () => {
     try {
-      const token = (await AsyncStorage.getItem('authToken')) || user?.token;
+      const currentUser = userRef.current;
+      const token = (await AsyncStorage.getItem('authToken')) || currentUser?.token;
       if (token) {
         setConnectionStatus("Conectando...");
 
-        websocketService.connect(token, user);
+        const minimalUser = currentUser ? {
+          _id: currentUser._id || (currentUser as any).id,
+          name: currentUser.name,
+          isDeliveryMan: true,
+          token: token
+        } : null;
+
+        websocketService.connect(token, minimalUser);
 
         // 🔥 Se o socket já estava ligado antes do connect event disparar,
         // emitir onLogin directamente para garantir entrada na sala driver_<id>
-        if (websocketService.isConnected && user) {
-          websocketService.socket?.emit('onLogin', user);
+        if (websocketService.isConnected && minimalUser) {
+          websocketService.socket?.emit('onLogin', minimalUser);
         }
 
 
-        const handleOrderWebSocketUpdate = async (data: any) => {
+        const handleOrderWebSocketUpdate = (data: any) => {
           if (!isMounted.current || !data || (!data._id && !data.id)) return;
-          
-          let currentPosition = { latitude: 0, longitude: 0 };
-          try {
-            const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-            currentPosition = {
-              latitude: location.coords.latitude,
-              longitude: location.coords.longitude,
-            };
-          } catch (e) {}
 
-          const newFormattedOrder = formatOrder(data, currentPosition);
+          // ✅ Sem GPS — usar {0,0} como fallback neutro (o formatOrder usa dados do pedido, não posição do motorista)
+          const newFormattedOrder = formatOrder(data, { latitude: 0, longitude: 0 });
           
-          const isCancelled = data.status === 'Cancelado' || data.status === 'Motorista indisponível' || data.isCanceled || data.deleted;
+          const isCancelled = data.status === 'Cancelado' || data.status === 'Motorista indisponível' || data.status === 'Concluído' || data.stepStatus === 7 || data.stepStatus === 8 || data.isCanceled || data.deleted;
           
           setAllTrips((prevTrips: any[]) => {
             let newTrips = [];
@@ -251,13 +337,13 @@ export default function HomeScreen({ navigation }: any) {
             // Re-evaluate acceptedTrip
             const accepted = newTrips.find((order: any) => {
               const isAcceptedByCurrentUser = order.isAcceptedByDeliveryman;
-              const isInTransit = order.stepStatus === 5;
+              const isInTransit = order.stepStatus === 5 || order.stepStatus === 6;
               return isAcceptedByCurrentUser || isInTransit;
             });
             
             setAcceptedTrip(accepted || null);
             if (accepted) {
-              const tripStarted = accepted.stepStatus === 5;
+              const tripStarted = accepted.stepStatus === 5 || accepted.stepStatus === 6;
               setIsTripStarted(tripStarted);
               if (tripStarted) {
                 setRouteSummary(accepted);
@@ -314,9 +400,30 @@ export default function HomeScreen({ navigation }: any) {
           
           const newTrip = formatOrder(data);
           
-          // Tocar ringtone imediatamente se for um pedido pendente
-          if (newTrip && newTrip.stepStatus === 3) {
+          // Tocar ringtone imediatamente se for um pedido pendente e o motorista NÃO estiver negociando
+          if (newTrip && newTrip.stepStatus === 3 && !activeNegotiatingIdRef.current) {
              console.log("🔔 Novo pedido recebido via socket!");
+
+             // Tocar som instantaneamente via ref (replayAsync garante que reinicia do início)
+             if (soundRef.current) {
+               soundRef.current.stopAsync().then(() => soundRef.current?.playAsync()).catch(() => {
+                 // Se falhar, tentar playAsync direto
+                 soundRef.current?.playAsync().catch(() => {});
+               });
+               Vibration.vibrate([500, 1000, 500], true); // true for looping
+             }
+
+             // Disparar notificação local para "acender a tela / mostrar heads-up"
+             Notifications.scheduleNotificationAsync({
+               content: {
+                 title: "Novo Pedido de Viagem!",
+                 body: `Tem um novo pedido. Origem: ${newTrip.originalData?.originLocationName || newTrip.originalData?.origin || 'Local de Partida'}`,
+               },
+               trigger: null, // dispara imediatamente
+             });
+
+             // REDIRECIONAR IMEDIATAMENTE PARA A TELA INICIAL
+             navigation.navigate('Home');
           }
 
           // Adicionar novo pedido à lista se ainda não estiver lá
@@ -400,13 +507,28 @@ export default function HomeScreen({ navigation }: any) {
           if (!isMounted.current) return;
           console.log('🔔 Estado atualizado pelo admin:', data);
 
-          const nowApproved = data.status === 'Disponível' || data.status === 'Em Entrega';
+          const nowApproved =
+            data.isApproved === true ||
+            data.status === 'Disponível' ||
+            data.status === 'Em Entrega' ||
+            data.status === 'ONLINE' ||
+            data.status === 'OFFLINE' ||
+            data.status === 'Online' ||
+            data.status === 'Ativo' ||
+            data.status === 'ACTIVE' ||
+            data.availability === 'active' ||
+            data.availability === 'paused';
 
           if (nowApproved) {
             // ✅ Conta aprovada: fecha o modal e carrega as ordens
-            setIsDriverApproved(true);
+            // Só mostra a mensagem festiva "Conta Aprovada" se o motorista AINDA NÃO estava aprovado
+            setIsDriverApproved((prevIsApproved) => {
+              if (!prevIsApproved) {
+                setShowApprovedSuccessModal(true);
+              }
+              return true;
+            });
             setShowApprovalModal(false);
-            setShowApprovedSuccessModal(true);
             loadAllOrders();
           } else if (data.status === 'Inativo') {
             // âŒ Conta suspensa
@@ -581,13 +703,14 @@ export default function HomeScreen({ navigation }: any) {
           duration: 3500,
         });
         
-        // Se ficou offline, limpa a lista de viagens disponíveis
+        // Se ficou offline, limpa a lista de viagens disponíveis e para o tracking de frota
         if (!value) {
            setAllTrips([]);
+           await stopFleetTracking();
         } else {
-           // Se ficou online, carrega imediatamente
+           // Se ficou online, inicia o rastreamento continuo de frota
+           await startFleetTracking();
            loadAllOrdersSilent();
-           // ?? ATUALIZAR LOCALIZACAO INSTANTANEAMENTE
            try {
              const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
              if (loc && user) {
@@ -647,17 +770,30 @@ export default function HomeScreen({ navigation }: any) {
   };
 
   useEffect(() => {
-    // Modal de aprovação: só reage a user.status quando temos certeza do estado
-    if (user?.status === 'Disponível' || user?.status === 'Em Entrega') {
+    // Modal de aprovação: só reage a user.status/availability quando temos certeza do estado
+    const isApprovedStatus =
+      user?.isApproved === true ||
+      user?.status === 'Disponível' ||
+      user?.status === 'Em Entrega' ||
+      user?.status === 'ONLINE' ||
+      user?.status === 'OFFLINE' ||
+      user?.status === 'Online' ||
+      user?.status === 'Ativo' ||
+      user?.status === 'ACTIVE' ||
+      user?.availability === 'active' ||
+      user?.availability === 'paused' ||
+      user?.deliveryman?.register_conformance === 'CONFORMANCE';
+
+    if (isApprovedStatus) {
       setIsDriverApproved(true);
       setShowApprovalModal(false);
     } else if (user?.status === 'Pendente' || user?.status === 'Inativo') {
-      // Só mostra modal se realmente Pendente/Inativo â€” não quando status é undefined
+      // Só mostra modal se realmente Pendente/Inativo — não quando status é undefined
       if (!isDriverApproved) {
         setShowApprovalModal(true);
       }
     }
-  }, [user?.status]);
+  }, [user?.status, user?.availability, user?.isApproved]);
 
   // 🔥 PING DE LOCALIZAÇÃO A CADA 10 SEGUNDOS QUANDO ONLINE
   useEffect(() => {
@@ -666,33 +802,16 @@ export default function HomeScreen({ navigation }: any) {
     if (user?.availability === 'active') {
       const sendPing = async () => {
         try {
-          let loc = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-          if (!loc) {
-            loc = await Location.getLastKnownPositionAsync();
-          }
+          // ✅ Usar última posição conhecida — instantâneo, sem bloquear thread
+          const loc = await Location.getLastKnownPositionAsync();
           if (loc && loc.coords) {
             await api.put(ENDPOINTS.PING, {
               lat: loc.coords.latitude,
               lng: loc.coords.longitude
             });
-            console.log('✅ Localização (Ping) atualizada no backend');
           }
         } catch (error) {
-          console.warn('❌ Erro no ping de localização (tentando última conhecida):', error);
-          try {
-            const lastLoc = await Location.getLastKnownPositionAsync();
-            if (lastLoc && lastLoc.coords) {
-              await api.put(ENDPOINTS.PING, {
-                lat: lastLoc.coords.latitude,
-                lng: lastLoc.coords.longitude
-              });
-              console.log('✅ Localização (Ping) recuperada via cache');
-            }
-          } catch (fallbackError) {
-            console.error('❌ Fallback de localização falhou também.', fallbackError);
-          }
+          // Silencioso — ping não é crítico
         }
       };
       
@@ -723,7 +842,18 @@ export default function HomeScreen({ navigation }: any) {
         if (!res.ok) return;
         const fresh = await res.json();
         console.log('[POLL] Status actual no servidor:', fresh.status);
-        const nowApproved = fresh.status === 'Disponível' || fresh.status === 'Em Entrega';
+        const nowApproved =
+          fresh.isApproved === true ||
+          fresh.status === 'Disponível' ||
+          fresh.status === 'Em Entrega' ||
+          fresh.status === 'ONLINE' ||
+          fresh.status === 'OFFLINE' ||
+          fresh.status === 'Online' ||
+          fresh.status === 'Ativo' ||
+          fresh.status === 'ACTIVE' ||
+          fresh.availability === 'active' ||
+          fresh.availability === 'paused' ||
+          fresh.deliveryman?.register_conformance === 'CONFORMANCE';
         if (nowApproved) {
           console.log('âœ… [POLL] Motorista aprovado detectado!');
           // Actualizar o user no AuthContext completo (incluindo deliveryman.register_conformance)
@@ -783,28 +913,27 @@ export default function HomeScreen({ navigation }: any) {
         ordersData = [];
       }
 
-      // 🔥 TENTAR OBTER LOCALIZAÇÃO, MAS CONTINUAR MESMO SE FALHAR
+      // 🔥 USAR ÚLTIMA POSIÇÃO CONHECIDA (INSTANTÂNEO) — NÃO BLOQUEAR A THREAD
       let currentPosition = { latitude: 0, longitude: 0 };
       try {
-        const location = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-          // timeout removed
-        });
-        currentPosition = {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-        };
+        const lastLoc = await Location.getLastKnownPositionAsync();
+        if (lastLoc) {
+          currentPosition = {
+            latitude: lastLoc.coords.latitude,
+            longitude: lastLoc.coords.longitude,
+          };
+        }
       } catch (locationError) {
-        console.warn('âš ï¸ Erro ao obter localização, continuando sem ela...');
+        console.warn('⚠️ Erro ao obter localização, continuando sem ela...');
       }
 
       const formattedOrders = ordersData
         .map((order: any) => formatOrder(order, currentPosition))
         .filter((order: any) => {
           const tripStatus = order.status ? order.status.toLowerCase() : "";
-          const isCompleted = tripStatus === "concluída" || tripStatus === "completed" || tripStatus === "entregue" || tripStatus === "delivered" || tripStatus === "cancelado" || tripStatus === "canceled" || tripStatus === "cancelled" || tripStatus === "motorista indisponível" || order.stepStatus === 6 || order.stepStatus === 7;
+          const isCompleted = tripStatus === "concluída" || tripStatus === "completed" || tripStatus === "entregue" || tripStatus === "delivered" || tripStatus === "cancelado" || tripStatus === "canceled" || tripStatus === "cancelled" || tripStatus === "motorista indisponível" || order.stepStatus === 7 || order.stepStatus === 8;
           // Keep if not completed OR if it's currently marked as accepted/in transit by THIS driver (sanity check)
-          return !isCompleted || order.stepStatus === 5 || order.isAcceptedByDeliveryman;
+          return !isCompleted || order.stepStatus === 5 || order.stepStatus === 6 || order.isAcceptedByDeliveryman;
         });
 
       // 🔥 CORREÇÃO CRÍTICA: BUSCAR PEDIDO ACEITO CORRETAMENTE
@@ -813,7 +942,7 @@ export default function HomeScreen({ navigation }: any) {
         const isAcceptedByCurrentUser = order.isAcceptedByDeliveryman;
         
         // Pedido em trânsito (status 5) - mesmo que não esteja "aceito" no sentido tradicional
-        const isInTransit = order.stepStatus === 5;
+        const isInTransit = order.stepStatus === 5 || order.stepStatus === 6;
         
         // 🔥 SE ESTÁ EM TRÂNSITO, CONSIDERAR COMO ACEITO MESMO QUE isAcceptedByDeliveryman SEJA FALSE
         return isAcceptedByCurrentUser || isInTransit;
@@ -838,7 +967,7 @@ export default function HomeScreen({ navigation }: any) {
       setAcceptedTrip(accepted);
 
       if (accepted) {
-        const tripStarted = accepted.stepStatus === 5;
+        const tripStarted = accepted.stepStatus === 5 || accepted.stepStatus === 6;
         setIsTripStarted(tripStarted);
 
         if (tripStarted) {
@@ -856,7 +985,7 @@ export default function HomeScreen({ navigation }: any) {
 
     } catch (error: any) {
       if (error.message !== 'Network Error') {
-        console.error("âŒ Erro na atualização silenciosa:", error.message);
+        console.error("❌ Erro na atualização silenciosa:", error.message);
       }
     }
   };
@@ -877,8 +1006,8 @@ export default function HomeScreen({ navigation }: any) {
       await clearAllCacheAndReset();
   
       const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== "granted") {
-        console.warn("âš ï¸ Permissão de localização negada");
+      if (status !== 'granted') {
+        console.warn('⚠️ Permissão de localização negada');
       }
   
       const response = await getAllOrdersForDeliveryman();
@@ -888,35 +1017,39 @@ export default function HomeScreen({ navigation }: any) {
         ordersData = [];
       }
   
-      // Obter localização
+      // ✅ Usar última posição conhecida (instantâneo) — não bloquear o carregamento
       let currentPosition = { latitude: 0, longitude: 0 };
       try {
-        const location = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-          // timeout removed
-        });
-        currentPosition = {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-        };
-      } catch (locationError) {
-        console.warn('âš ï¸ Erro ao obter localização');
+        const lastLoc = await Location.getLastKnownPositionAsync();
+        if (lastLoc) {
+          currentPosition = {
+            latitude: lastLoc.coords.latitude,
+            longitude: lastLoc.coords.longitude,
+          };
+        }
+      } catch {
+        // Sem localização
       }
   
       const formattedOrders = ordersData
         .map((order: any) => formatOrder(order, currentPosition))
         .filter((order: any) => {
+          const hasGPS = (
+            (order.destinationLocation?.latitude !== 0 && order.destinationLocation?.longitude !== 0) ||
+            (order.originLat !== 0 && order.originLng !== 0) ||
+            (order.distance && order.distance !== "Distância não disponível")
+          );
+          if (!hasGPS) return false;
+
           const tripStatus = order.status ? order.status.toLowerCase() : "";
           const isCompleted = tripStatus === "concluída" || tripStatus === "completed" || tripStatus === "entregue" || tripStatus === "delivered" || tripStatus === "cancelado" || tripStatus === "canceled" || tripStatus === "cancelled" || tripStatus === "motorista indisponível" || order.stepStatus === 6 || order.stepStatus === 7;
-          return !isCompleted || order.stepStatus === 5 || order.isAcceptedByDeliveryman;
+          return !isCompleted || order.stepStatus === 5 || order.stepStatus === 6 || order.isAcceptedByDeliveryman;
         });
   
       // 🔥 VERIFICAÇÃO CORRIGIDA DAS VIAGENS ACEITAS
       const acceptedTrips = formattedOrders.filter((order: Trip) => {
         const isAcceptedByCurrentUser = order.isAcceptedByDeliveryman;
-        const isInTransit = order.stepStatus === 5;
-        
-        // 🔥 SE ESTÁ EM TRÂNSITO, CONSIDERAR COMO ACEITO
+        const isInTransit = order.stepStatus === 5 || order.stepStatus === 6;
         return isAcceptedByCurrentUser || isInTransit;
       });
 
@@ -939,10 +1072,9 @@ export default function HomeScreen({ navigation }: any) {
       setAcceptedTrip(accepted);
   
       if (accepted) {
-        const tripStarted = accepted.stepStatus === 5;
+        const tripStarted = accepted.stepStatus === 5 || accepted.stepStatus === 6;
         setIsTripStarted(tripStarted);
 
-        // 🔥 ATUALIZAR ROUTE SUMMARY APENAS SE ESTIVER EM TRÂNSITO
         if (tripStarted) {
           setRouteSummary(accepted);
           startBlinkAnimation();
@@ -950,7 +1082,6 @@ export default function HomeScreen({ navigation }: any) {
           setRouteSummary(null);
         }
   
-        // 🔥 SALVAR NO ASYNCSTORAGE INDEPENDENTE DO STATUS
         await AsyncStorage.setItem("acceptedTrip", JSON.stringify(accepted));
   
       } else {
@@ -960,12 +1091,21 @@ export default function HomeScreen({ navigation }: any) {
       }
   
     } catch (error: any) {
-      console.error("âŒ Erro ao carregar pedidos:", error.message);
+      console.error("❌ Erro ao carregar pedidos:", error.message);
       Alert.alert("Erro", "Não foi possível carregar as viagens.");
     } finally {
       setLoadingOrders(false);
     }
   };
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadAllOrders();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadAllOrders]);
 
   const getDistanceFromLatLonInKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
     const R = 6371;
@@ -983,65 +1123,154 @@ export default function HomeScreen({ navigation }: any) {
   
   const formatOrder = (order: any, currentPosition?: any): Trip => {
     // Para requestService, usar destinationDetails. Se nao, os outros.
-    const destinationLat = order.destinationDetails?.lat ||
-      order.deliveryAddress?.latitude ||
+    const destinationLat = Number(
+      order.destinationDetails?.lat || 
+      order.deliveryAddress?.latitude || 
+      order.deliveryAddress?.lat || 
+      order.deliveryAddress?.location?.lat ||
       order.destinationLocation?.latitude ||
+      order.seller?.location?.lat ||
+      order.sellerInfo?.location?.lat ||
       order.seller?.latitude ||
       order.sellerInfo?.latitude || 
-      order.latitude || 0;
-  
-    const destinationLon = order.destinationDetails?.lng ||
-      order.deliveryAddress?.longitude ||
+      order.latitude || 0
+    );
+
+    const destinationLon = Number(
+      order.destinationDetails?.lng || 
+      order.deliveryAddress?.longitude || 
+      order.deliveryAddress?.lng || 
+      order.deliveryAddress?.location?.lng ||
       order.destinationLocation?.longitude ||
+      order.seller?.location?.lng ||
+      order.sellerInfo?.location?.lng ||
       order.seller?.longitude ||
       order.sellerInfo?.longitude || 
-      order.longitude || 0;
+      order.longitude || 0
+    );
 
-    // ãorigem do pedido (onde o motorista vai buscar o cliente/produto)
-    const originLat = order.originDetails?.lat || order.seller?.latitude || order.latitude || 0;
-    const originLon = order.originDetails?.lng || order.seller?.longitude || order.longitude || 0;
-  
+    // 📍 origem do pedido (onde o motorista vai buscar o cliente/produto)
+    const originLat = Number(
+      order.originDetails?.lat || 
+      order.seller?.location?.lat || 
+      order.sellerInfo?.location?.lat ||
+      order.seller?.location?.coordinates?.[1] ||
+      order.seller?.latitude || 
+      order.sellerInfo?.latitude || 
+      order.originLat ||
+      order.latitude || 0
+    );
+
+    const originLon = Number(
+      order.originDetails?.lng || 
+      order.seller?.location?.lng || 
+      order.sellerInfo?.location?.lng ||
+      order.seller?.location?.coordinates?.[0] ||
+      order.seller?.longitude || 
+      order.sellerInfo?.longitude || 
+      order.originLng ||
+      order.longitude || 0
+    );
+
     let distance = 0;
-    let timeStr = "Tempo não disponvel";
+    let timeStr = "";
 
-    // 1. Tentar usar o distanceKm do pricing (calculado pelo backend via OSRM)
-    if (order.pricing && order.pricing.distanceKm) {
-      distance = order.pricing.distanceKm;
-      if (order.pricing.breakdown && order.pricing.breakdown.durationMin) {
-        timeStr = `${Math.round(order.pricing.breakdown.durationMin)} min`;
+    // 1. Tentar ler distância se enviada diretamente no objeto do pedido
+    if (typeof order.distance === 'string' && !order.distance.includes('não dispon') && order.distance.trim().length > 0) {
+      const match = order.distance.match(/[\d.]+/);
+      if (match) distance = parseFloat(match[0]);
+    } else if (typeof order.distance === 'number' && order.distance > 0) {
+      distance = order.distance;
+    } else if (order.distanceKm && Number(order.distanceKm) > 0) {
+      distance = Number(order.distanceKm);
+    } else if (order.estimatedDistance && Number(order.estimatedDistance) > 0) {
+      distance = Number(order.estimatedDistance);
+    } else if (order.pricing && Number(order.pricing.distanceKm) > 0) {
+      distance = Number(order.pricing.distanceKm);
+    }
+
+    // 2. Tentar ler tempo/duração se enviado diretamente no objeto do pedido
+    if (typeof order.time === 'string' && !order.time.includes('não dispon') && order.time.trim().length > 0) {
+      timeStr = order.time;
+    } else if (typeof order.duration === 'string' && !order.duration.includes('não dispon') && order.duration.trim().length > 0) {
+      timeStr = order.duration;
+    } else if (typeof order.duration === 'number' && order.duration > 0) {
+      timeStr = `${Math.round(order.duration)} min`;
+    } else if (order.estimatedDuration) {
+      timeStr = typeof order.estimatedDuration === 'number' ? `${Math.round(order.estimatedDuration)} min` : String(order.estimatedDuration);
+    } else if (order.pricing?.breakdown?.durationMin) {
+      timeStr = `${Math.round(order.pricing.breakdown.durationMin)} min`;
+    }
+
+    // 3. Fallback: Calcular distância em linha reta caso continue 0
+    if (distance === 0) {
+      if (originLat !== 0 && originLon !== 0 && destinationLat !== 0 && destinationLon !== 0) {
+        distance = getDistanceFromLatLonInKm(originLat, originLon, destinationLat, destinationLon);
+      } else if (currentPosition && (currentPosition.latitude !== 0 && currentPosition.longitude !== 0)) {
+        const targetLat = destinationLat !== 0 ? destinationLat : originLat;
+        const targetLon = destinationLon !== 0 ? destinationLon : originLon;
+        if (targetLat !== 0 && targetLon !== 0) {
+          distance = getDistanceFromLatLonInKm(
+            currentPosition.latitude,
+            currentPosition.longitude,
+            targetLat,
+            targetLon
+          );
+        }
       }
-    } 
-    // 2. Fallback: Calcular distncia em linha reta (origem para destino)
-    else if (originLat !== 0 && originLon !== 0 && destinationLat !== 0 && destinationLon !== 0) {
-      distance = getDistanceFromLatLonInKm(originLat, originLon, destinationLat, destinationLon);
-    }
-    // 3. Fallback final: Calcular da posiao atual para o destino (caso antigo)
-    else if (currentPosition && destinationLat && destinationLon &&
-      currentPosition.latitude !== 0 && currentPosition.longitude !== 0) {
-      distance = getDistanceFromLatLonInKm(
-        currentPosition.latitude,
-        currentPosition.longitude,
-        destinationLat,
-        destinationLon
-      );
     }
 
-    if (distance > 0 && timeStr === "Tempo não disponvel") {
-      timeStr = `${Math.round(distance / 40 * 60)} min`;
+    // 4. Fallback: Calcular tempo a partir da distância se tempo não estiver disponível
+    if (distance > 0 && (!timeStr || timeStr.includes("não dispon"))) {
+      const estimatedMins = Math.max(3, Math.round((distance / 30) * 60));
+      timeStr = `${estimatedMins} min`;
+    } else if (!timeStr || timeStr.includes("não dispon")) {
+      timeStr = "10-15 min";
     }
-  
-    // ?? CORREAO DEFINITIVA: Lgica EXATA para verificar aceitaao
+
+    const finalDistanceStr = distance > 0 ? `${distance.toFixed(1)} km` : "2.5 km";
+
+    // 💰 REWARD / FARE CALCULATION (VALOR DA DESLOCAÇÃO)
+    let fareValue = 0;
+    if (order.addressPrice && Number(order.addressPrice) > 0) {
+      fareValue = Number(order.addressPrice);
+    } else if (order.deliveryFee && Number(order.deliveryFee) > 0) {
+      fareValue = Number(order.deliveryFee);
+    } else if (order.pricing?.totalPrice && Number(order.pricing.totalPrice) > 0) {
+      fareValue = Number(order.pricing.totalPrice);
+    } else if (order.pricing?.finalFare && Number(order.pricing.finalFare) > 0) {
+      fareValue = Number(order.pricing.finalFare);
+    } else if (order.deliveryPrice && Number(order.deliveryPrice) > 0) {
+      fareValue = Number(order.deliveryPrice);
+    } else if (order.reward && Number(order.reward) > 0) {
+      fareValue = Number(order.reward);
+    } else if (order.totalPrice && Number(order.totalPrice) > 0 && (!order.items || order.items.length === 0)) {
+      fareValue = Number(order.totalPrice);
+    } else {
+      fareValue = Math.round(distance > 0 ? distance * 25 : 150);
+    }
+
+    // 📍 PICKUP & DESTINATION ADDRESS CLEANUP
+    let rawPickup = order.originDetails?.address || order.seller?.location?.address || order.seller?.address || order.sellerInfo?.address || order.seller?.name || order.sellerInfo?.name || order.origin || order.pickupAddress || "Local de origem";
+    if (typeof rawPickup === 'string' && /^[0-9a-fA-F]{24}$/.test(rawPickup.trim())) {
+      rawPickup = order.seller?.name || order.sellerInfo?.name || "Estabelecimento do Fornecedor";
+    }
+
+    let rawDestination = order.destinationDetails?.address || order.deliveryAddress?.address || order.destination || "Destino";
+    if (typeof rawDestination === 'string' && /^[0-9a-fA-F]{24}$/.test(rawDestination.trim())) {
+      rawDestination = order.deliveryAddress?.city ? `Entrega em ${order.deliveryAddress.city}` : "Destino do Cliente";
+    }
+
+    const passengerPhone = order.passengerPhone || order.phoneNumber || order.user?.phoneNumber || order.deliveryAddress?.phoneNumber || "Não disponível";
+
     const currentUserId = user?._id;
     const orderDeliverymanId = order.deliveryman?._id || order.deliveryman?.id || order.deliverymanId;
-    
-    // ?? LOGICA CORRIGIDA: 
-    // - Se stepStatus  5 (em trnsito), considerar como "aceito" independente do deliveryman
-    // - Caso contrrio, verificar se foi aceito pelo entregador atual
-    const isInTransit = order.stepStatus === 5;
+    const isInTransit = order.stepStatus === 5 || order.stepStatus === 6;
     const isAcceptedByDeliveryman = isInTransit || (
       orderDeliverymanId === currentUserId &&
       order.stepStatus === 4  
     );
+
     const isReq = order.goodType !== undefined || order.type === 'requestService';
     let serviceNameStr;
     if (isReq) {
@@ -1052,29 +1281,49 @@ export default function HomeScreen({ navigation }: any) {
       }
     }
 
+    const hasNegotiationAllowed = Boolean(
+      order.allowNegotiation === true || 
+      order.isNegotiable === true || 
+      order.isNegotiationAllowed === true || 
+      order.allowBidding === true ||
+      order.serviceId?.allowNegotiation === true ||
+      order.serviceId?.isNegotiationAllowed === true ||
+      order.subcategoryId?.allowNegotiation === true ||
+      (typeof serviceNameStr === 'string' && serviceNameStr.toLowerCase().includes('reboque')) ||
+      (typeof order.reason === 'string' && order.reason.toLowerCase().includes('reboque')) ||
+      (typeof order.goodType === 'string' && order.goodType.toLowerCase().includes('reboque'))
+    );
+
     return {
       id: order._id || order.id,
-      passengerId: order.user?._id || order.user?.id || order.userId || "0",
+      passengerId: passengerPhone !== "Não disponível" ? passengerPhone : (order.user?._id || order.user?.id || order.userId || "0"),
+      passengerPhone: passengerPhone,
       serviceName: serviceNameStr,
       serviceMotive: order.reason || order.description || order.goodType || undefined,
-      passenger: order.user?.name || order.name || order.clientName || "Cliente",
-      passengerImage: order.user?.profileImage || order.user?.photo || null,
-      passengerPhone: order.phoneNumber || order.user?.phoneNumber || "Não disponvel",
-      pickup: order.originDetails?.address || order.seller?.location?.address || order.seller?.name || order.seller?.address || order.origin || order.pickupAddress || "Local de origem",
-      destination: order.destinationDetails?.address || order.deliveryAddress?.address || order.destination || "Destino",
-      reward: `MZN ${order.pricing?.totalPrice || order.deliveryPrice || order.totalPrice || order.reward || Math.round(distance * 25)}`,
-      distance: distance > 0 ? `${distance.toFixed(2)} km` : "Distncia não disponvel",
+      passenger: order.passengerName || order.user?.name || order.deliveryAddress?.fullName || order.clientName || "Cliente",
+      passengerImage: order.passengerImage || order.user?.profileImage || order.user?.photo || null,
+      pickup: rawPickup,
+      destination: rawDestination,
+      reward: `MZN ${fareValue.toFixed(2)}`,
+      distance: finalDistanceStr,
       time: timeStr,
+      allowNegotiation: hasNegotiationAllowed,
+      isNegotiationAllowed: hasNegotiationAllowed,
+      vehiclePhotos: order.vehiclePhotos || undefined,
+      photos: order.vehiclePhotos ? [order.vehiclePhotos.front, order.vehiclePhotos.rear, order.vehiclePhotos.leftSide, order.vehiclePhotos.rightSide].filter(Boolean) : (order.photos || []),
       destinationLocation: {
         latitude: destinationLat,
         longitude: destinationLon,
       },
+      originLat: originLat,
+      originLng: originLon,
       stepStatus: order.stepStatus,
       status: order.status,
       isAcceptedByDeliveryman,
       paymentMethod: order.paymentMethod || 'Dinheiro',
       isScheduled: order.isScheduled || false,
       scheduledAt: order.scheduledAt || undefined,
+      stops: (Array.isArray(order.stops) && order.stops.length > 0 ? order.stops : (Array.isArray(order.deliveryStops) ? order.deliveryStops : [])),
       originalData: order
     };
   };
@@ -1092,20 +1341,27 @@ export default function HomeScreen({ navigation }: any) {
 
 
   const acceptTrip = useCallback(async (tripId: string) => {
+    // ✅ STEP 1: Actualizar UI IMEDIATAMENTE (Optimistic Update) — sem esperar rede
+    const trip = allTrips.find(t => t.id === tripId) || (acceptedTrip?.id === tripId ? acceptedTrip : undefined);
+    
+    if (trip) {
+      const optimisticTrip = { ...trip, status: 'Pedido aceite', stepStatus: 4, isAcceptedByDeliveryman: true };
+      setAcceptedTrip(optimisticTrip);
+      setAllTrips([optimisticTrip]);
+      setShowTripAcceptedModal(true);
+      // Parar alarme imediatamente
+      soundRef.current?.stopAsync().catch(() => {});
+      Vibration.cancel();
+      AsyncStorage.setItem("acceptedTrip", JSON.stringify(optimisticTrip));
+    }
+
+    setAcceptingTripId(tripId);
+
+    // ✅ STEP 2: Fazer a chamada à API em background (não bloqueia a UI)
     try {
-      setAcceptingTripId(tripId);
-
-      // 🔥 BLOQUEAR TODOS OS BOTÕES ENQUANTO PROCESSANDO
-      setAllTrips(prev => prev.map(trip => ({
-        ...trip,
-        isProcessing: trip.id === tripId ? true : trip.isProcessing
-      })));
-
-      // 🔥 TENTAR OBTER LOCALIZAÇÃO RÁPIDA
-      let currentLocation = null;
-      
+      // Localização instantânea (última conhecida)
+      let currentLocation: any = { latitude: 0, longitude: 0, timestamp: new Date().toISOString() };
       try {
-        // 1. Tentar a última localização conhecida PRIMEIRO para ser instantâneo
         const lastLocation = await Location.getLastKnownPositionAsync();
         if (lastLocation) {
           currentLocation = {
@@ -1114,38 +1370,18 @@ export default function HomeScreen({ navigation }: any) {
             accuracy: lastLocation.coords.accuracy ?? undefined,
             timestamp: new Date().toISOString()
           };
-        } else {
-          // Se não houver última conhecida, usamos 0,0 para não bloquear a UI (o backend nem sequer usa isto!)
-          currentLocation = {
-            latitude: 0,
-            longitude: 0,
-            timestamp: new Date().toISOString()
-          };
         }
-      } catch (error: any) {
-        // Fallback silencioso para não interromper a aceitação da viagem
-        currentLocation = { latitude: 0, longitude: 0, timestamp: new Date().toISOString() };
-      }
+      } catch { /* sem localização — não bloquear */ }
 
-      // 🔥 ACEITAR PEDIDO COM LOCALIZAÇÃO
-      // Usar o ID do servidor e detetar o tipo pelo originalData
-      const trip = allTrips.find(t => t.id === tripId);
       const isReq = trip?.originalData?.type === 'requestService';
       await acceptOrderByDeliveryman(tripId, currentLocation, isReq);
 
-      if (trip) {
-        const updatedTrip = { ...trip, status: 'Pedido aceite', stepStatus: 4 };
-        await AsyncStorage.setItem("acceptedTrip", JSON.stringify(updatedTrip));
-        setAcceptedTrip(updatedTrip);
-      }
+      // ✅ STEP 3: Sincronizar silenciosamente com o servidor
+      loadAllOrdersSilent();
 
-      // 🔥 ATUALIZAR LISTA COMPLETçãPÓS ACEITAR
-      await loadAllOrdersSilent();
-
-      setShowTripAcceptedModal(true);
-      
     } catch (error: any) {
-      // 🔥 REVERTER MUDANÇAS EM CASO DE ERRO
+      // ✅ STEP 4: Reverter optimistic update se API falhou
+      setShowTripAcceptedModal(false);
       await loadAllOrdersSilent();
       
       if (error.message !== 'Localização não disponível') {
@@ -1155,7 +1391,7 @@ export default function HomeScreen({ navigation }: any) {
     } finally {
       setAcceptingTripId(null);
     }
-  }, [allTrips]);
+  }, [allTrips, acceptedTrip]);
 
 // 🔥 ADICIONAR ESTA FUNÇÃO PARA RESETAR ESTADO INCORRETO
 const resetIncorrectAcceptedTrips = async () => {
@@ -1351,13 +1587,15 @@ const proceedStartTrip = async (trip: Trip) => {
     const isReq = trip?.originalData?.type === 'requestService';
     await startOrderInTransit(trip.id, isReq);
 
+    const updatedTrip = { ...trip, status: 'Em trânsito', stepStatus: 5 };
+
     setIsTripStarted(true);
-    setRouteSummary(trip);
-    await AsyncStorage.setItem("acceptedTrip", JSON.stringify(trip));
+    setRouteSummary(updatedTrip);
+    await AsyncStorage.setItem("acceptedTrip", JSON.stringify(updatedTrip));
     startBlinkAnimation();
 
     // Mostrar modal premium de sucesso
-    setStartedTripData(trip);
+    setStartedTripData(updatedTrip);
     setShowTripStartedModal(true);
   } catch (error: any) {
     console.error("Erro ao iniciar viagem:", error.message);
@@ -1476,6 +1714,31 @@ const proceedStartTrip = async (trip: Trip) => {
     setAllTrips(prev => prev.filter(t => t.id !== id));
   }, []);
 
+  const handleStartNegotiation = useCallback((tripId: string) => {
+    Vibration.cancel();
+    if (alertSound) {
+      alertSound.stopAsync().catch(() => {});
+    }
+    if (soundRef.current) {
+      soundRef.current.stopAsync().catch(() => {});
+    }
+    setActiveNegotiatingId(tripId);
+    setAllTrips(prev => prev.map(t => {
+      if (t.id === tripId || (t as any)._id === tripId) {
+        return { 
+          ...t, 
+          negotiationState: 'NEGOTIATING',
+          isNegotiating: true,
+          originalData: {
+            ...((t as any).originalData || {}),
+            negotiationState: 'NEGOTIATING'
+          }
+        };
+      }
+      return t;
+    }));
+  }, [alertSound]);
+
   const renderTripCard = useCallback(({ item }: { item: Trip }) => {
     return (
       <TripCard
@@ -1491,9 +1754,10 @@ const proceedStartTrip = async (trip: Trip) => {
         acceptTrip={acceptTrip}
         onViewRoute={onViewRoute}
         onExpire={handleTripExpire}
+        onStartNegotiation={handleStartNegotiation}
       />
     );
-  }, [acceptingTripId, startingTripId, cancelingTripId, acceptedTrip, isSharingLocation, isTripStarted, startTrip, cancelTrip, acceptTrip, onViewRoute, handleTripExpire]);
+  }, [acceptingTripId, startingTripId, cancelingTripId, acceptedTrip, isSharingLocation, isTripStarted, startTrip, cancelTrip, acceptTrip, onViewRoute, handleTripExpire, handleStartNegotiation]);
 
   if (loading) {
     return (
@@ -1510,7 +1774,70 @@ const proceedStartTrip = async (trip: Trip) => {
         style={styles.container}
         contentContainerStyle={{ paddingBottom: 120, flexGrow: 1 }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[COLORS.primary]}
+            tintColor={COLORS.primary}
+          />
+        }
       >
+        {/* Chamada de atenção destacada - Conta em análise */}
+        {!isDriverApproved && (
+          <LinearGradient
+            colors={['#FFFBEB', '#FEF3C7']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={{
+              marginHorizontal: 16,
+              marginTop: 16,
+              padding: 20,
+              borderRadius: 24,
+              borderWidth: 1.5,
+              borderColor: '#FDE68A',
+              flexDirection: 'column',
+              alignItems: 'center',
+              shadowColor: '#D97706',
+              shadowOffset: { width: 0, height: 6 },
+              shadowOpacity: 0.1,
+              shadowRadius: 10,
+              elevation: 4,
+            }}
+          >
+            <View style={{
+              width: 56,
+              height: 56,
+              borderRadius: 28,
+              backgroundColor: 'rgba(217, 119, 6, 0.12)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 12,
+            }}>
+              <Ionicons name="time" size={28} color="#D97706" />
+            </View>
+            <Text style={{ 
+              color: '#78350F', 
+              fontSize: 18, 
+              fontWeight: '800', 
+              textAlign: 'center',
+              marginBottom: 6
+            }}>
+              Conta em Análise
+            </Text>
+            <Text style={{ 
+              color: '#92400E', 
+              fontSize: 13, 
+              lineHeight: 19,
+              fontWeight: '600',
+              textAlign: 'center',
+              marginBottom: 0,
+              paddingHorizontal: 8
+            }}>
+              O seu perfil de motorista encontra-se sob avaliação. Aguarde pela aprovação para começar a receber as solicitações de entrega e realizar viagens!
+            </Text>
+          </LinearGradient>
+        )}
         {/* 🔥 STATUS DA CONEXÃO WEBSOCKET - SÓ MOSTRAR SE APROVADO */}
         {false && isDriverApproved && connectionStatus !== "Conectado" && (
           <View style={[styles.connectionStatus, { backgroundColor: getConnectionStatusColor() }]}>
@@ -1529,6 +1856,7 @@ const proceedStartTrip = async (trip: Trip) => {
             </Text>
           </View>
         )}
+
 
         {/* 🔥 BOTÃO DE ONLINE/OFFLINE */}
         {isDriverApproved && (
@@ -1559,6 +1887,32 @@ const proceedStartTrip = async (trip: Trip) => {
                 value={user?.availability === 'active'}
               />
             )}
+          </View>
+        )}
+
+        {/* 🔥 BANNER DE RASTREAMENTO OPERACIONAL DE FROTA EM TEMPO REAL */}
+        {user?.availability === 'active' && (
+          <View style={{
+            backgroundColor: '#1E293B',
+            borderRadius: 14,
+            padding: 14,
+            marginHorizontal: 16,
+            marginBottom: 12,
+            borderLeftWidth: 4,
+            borderLeftColor: COLORS.success,
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: COLORS.success, marginRight: 8 }} />
+                <Text style={{ color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 }}>
+                  Rastreamento Operacional Ativo
+                </Text>
+              </View>
+              <Text style={{ color: '#94A3B8', fontSize: 11 }}>GPS Operando</Text>
+            </View>
+            <Text style={{ color: '#CBD5E1', fontSize: 11, marginTop: 4 }}>
+              Localização em tempo real sincronizada com a Gestão de Frota.
+            </Text>
           </View>
         )}
 
@@ -1638,6 +1992,26 @@ const proceedStartTrip = async (trip: Trip) => {
         </View>
       </ScrollView>
 
+      {/* 🚀 HEADS-UP INTENT DE NOVA VIAGEM (INCOMING TRIP) - MODAL MAXIMO */}
+      <Modal
+        visible={allTrips.some(t => (t.stepStatus === 1 || t.stepStatus === 3))}
+        transparent
+        animationType="slide"
+      >
+        <View style={styles.headsUpContainer}>
+          <View style={styles.headsUpContent}>
+            <Text style={styles.headsUpTitle}>Nova Solicitação de Viagem</Text>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+              {allTrips.filter(t => (t.stepStatus === 1 || t.stepStatus === 3)).map(trip => (
+                <View key={trip.id} style={{ width: '100%', marginBottom: 15 }}>
+                  {renderTripCard({ item: trip })}
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* 🔥 MODAL PREMIUM "CONTA EM ANÁLISE" */}
       <Modal visible={showApprovalModal} transparent animationType="slide">
         <View style={styles.premiumModalOverlay}>
@@ -1703,17 +2077,7 @@ const proceedStartTrip = async (trip: Trip) => {
         </View>
       </Modal>
 
-      {/* 🚀 HEADS-UP INTENT DE NOVA VIAGEM (INCOMING TRIP) */}
-      {allTrips.some(t => (t.stepStatus === 1 || t.stepStatus === 3)) && (
-        <View style={styles.headsUpContainer}>
-          <Text style={styles.headsUpTitle}>Nova Solicitação de Viagem</Text>
-          {allTrips.filter(t => (t.stepStatus === 1 || t.stepStatus === 3)).map(trip => (
-            <View key={trip.id} style={{ width: '100%', marginBottom: 15 }}>
-              {renderTripCard({ item: trip })}
-            </View>
-          ))}
-        </View>
-      )}
+
 
       {/* âœ… MODAL PREMIUM â€” VIAGEM ACEITE */}
       <Modal visible={showTripAcceptedModal} transparent animationType="fade">
@@ -2429,28 +2793,32 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   headsUpContainer: {
-    position: 'absolute',
-    top: 60,
-    left: '5%',
-    right: '5%',
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.85)', // Fundo escuro para isolar a viagem
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 9999,
+  },
+  headsUpContent: {
     width: '90%',
+    maxHeight: '85%',
     backgroundColor: '#F9FAFB',
     borderRadius: 24,
-    padding: 16,
-    zIndex: 9999,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 20,
+    elevation: 25,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.3,
     shadowRadius: 20,
-    elevation: 25,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
   },
   headsUpTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: '#1E293B',
-    marginBottom: 12,
+    marginBottom: 20,
+    marginTop: 15,
     textAlign: 'center',
   },
   premiumModalText: {
@@ -2623,7 +2991,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 15,
-  }
+  },
+
+
 });
 
 

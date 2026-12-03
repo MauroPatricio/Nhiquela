@@ -4,7 +4,7 @@ import asyncHandler from 'express-async-handler';
 // GET /api/provider-subcategories
 export const list = asyncHandler(async (req, res) => {
   try {
-    const subcategories = await ProviderSubcategory.find()
+    let subcategories = await ProviderSubcategory.find()
       .populate({
         path: 'providerTypeId',
         select: 'name classificationId description',
@@ -12,6 +12,41 @@ export const list = asyncHandler(async (req, res) => {
       })
       .populate('vehicleTypes')
       .sort({ order: 1 });
+
+    const requestedType = req.query.type ? String(req.query.type).toUpperCase() : null;
+    if (requestedType) {
+      subcategories = subcategories.filter(sub => {
+        const clsName = (sub.providerTypeId?.classificationId?.name || '').toUpperCase();
+        const ptName = (sub.providerTypeId?.name || '').toUpperCase();
+        const subName = (sub.name || '').toUpperCase();
+        const subType = (sub.type || '').toUpperCase();
+
+        const isBusinessStore =
+          clsName.includes('BUSINESS') ||
+          subType === 'BUSINESS' ||
+          ptName.includes('SUPERMERCADO') ||
+          ptName.includes('FARMÁCIA') ||
+          ptName.includes('BOTTLE') ||
+          ptName.includes('LOJA') ||
+          ptName.includes('RESTAURANTE') ||
+          ptName.includes('MERCADO') ||
+          subName.includes('MINIMERCADO') ||
+          subName.includes('SUPERMERCADO') ||
+          subName.includes('FARMÁCIA') ||
+          subName.includes('LOJA') ||
+          subName.includes('BOTTLE') ||
+          subName.includes('RESTAURANTE') ||
+          subName.includes('MERCADO');
+
+        if (requestedType === 'SERVICE') {
+          return !isBusinessStore && (clsName.includes('SERVICE') || clsName.includes('FREELANCER') || subType === 'SERVICE' || !clsName);
+        } else if (requestedType === 'BUSINESS') {
+          return isBusinessStore || clsName.includes('BUSINESS') || subType === 'BUSINESS';
+        }
+        return true;
+      });
+    }
+
     res.json(subcategories);
   } catch (error) {
     console.error('Error listing subcategories', error);
@@ -40,7 +75,7 @@ export const getById = asyncHandler(async (req, res) => {
 // POST /api/provider-subcategories
 export const create = asyncHandler(async (req, res) => {
   try {
-    const { name, order, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode } = req.body;
+    const { name, order, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode, serviceCommission, allowNegotiation, maxNegotiationRounds, serviceFee } = req.body;
     
     // Auto-reorder: Se já existir algum com esta ordem, empurra todos para baixo
     const parsedOrder = order !== undefined ? parseInt(order, 10) : 0;
@@ -52,7 +87,7 @@ export const create = asyncHandler(async (req, res) => {
       );
     }
 
-    const newSub = new ProviderSubcategory({ name, order: parsedOrder, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode });
+    const newSub = new ProviderSubcategory({ name, order: parsedOrder, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode, serviceCommission, allowNegotiation, maxNegotiationRounds, serviceFee });
     await newSub.save();
   
   const io = req.app.get('io');
@@ -70,7 +105,7 @@ export const create = asyncHandler(async (req, res) => {
 // PUT /api/provider-subcategories/:id
 export const update = asyncHandler(async (req, res) => {
   try {
-    const { name, order, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode } = req.body;
+    const { name, order, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode, serviceCommission, allowNegotiation, maxNegotiationRounds, serviceFee } = req.body;
     
     // Auto-reorder: Se a ordem mudou ou mudou de tipo, precisamos de empurrar os existentes para baixo
     if (order !== undefined) {
@@ -91,7 +126,7 @@ export const update = asyncHandler(async (req, res) => {
 
     const updated = await ProviderSubcategory.findByIdAndUpdate(
       req.params.id,
-      { name, order, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode },
+      { name, order, providerTypeId, description, isActive, metadata, iconUrl, motives, originFloors, loadingHelpOptions, requiresPhotos, vehicleTypes, pricingMode, serviceCommission, allowNegotiation, maxNegotiationRounds, serviceFee },
       { new: true }
     )
     .populate({

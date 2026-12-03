@@ -1,6 +1,7 @@
 import express from 'express';
 import User from '../models/UserModel.js';
-import { baseUrl, generateToken, isAdmin, isAuth, isDeliveryMan, sendAdminNotificationEmail } from '../utils.js';
+import Role from '../models/roleModel.js';
+import { baseUrl, generateToken, isAdmin, isAuth, isDeliveryMan, sendAdminNotificationEmail, sendUserBlockStatusEmail } from '../utils.js';
 import expressAsyncHandler from 'express-async-handler';
 import bcrypt from 'bcryptjs';
 import Product from '../models/ProductModel.js';
@@ -8,8 +9,10 @@ import jwt from 'jsonwebtoken';
 import nodemailer from 'nodemailer'
 import mongoose from 'mongoose';
 import TipoEstabelecimento from '../models/TipoEstabelecimento.js';
+import ProviderSubcategory from '../models/ProviderSubcategoryModel.js';
 import { updatePushToken } from '../controllers/userController.js'
 import DeliverymanUpdateRequest from "../models/DeliverymanUpdateRequestModel.js";
+import Provider from '../models/ProviderModel.js';
 
 const userRouter = express.Router();
 
@@ -20,23 +23,166 @@ userRouter.get(
   // isAdmin,
   expressAsyncHandler(async (req, res) => {
     try {
-      const page = req.query.page || 1;
-      const pageSize = 10;
+      if (req.query.page || req.query.limit) {
+        const page = parseInt(req.query.page) || 1;
+        const pageSize = parseInt(req.query.limit) || 10;
 
-      const users = await User.find({ isDeleted: { $ne: true } })
-        .skip(pageSize * (page - 1))
-        .limit(pageSize)
-        .sort({ createdAt: -1 })
-        .populate('seller.tipoEstabelecimento'); // Adicionado populate para tipoEstabelecimento
+        const users = await User.find({ isDeleted: { $ne: true } })
+          .skip(pageSize * (page - 1))
+          .limit(pageSize)
+          .sort({ createdAt: -1 })
+          .populate('roleId')
+          .populate('seller.tipoEstabelecimento');
 
-      const countUsers = await User.countDocuments({ isDeleted: { $ne: true } });
-      const pages = Math.ceil(countUsers / pageSize);
+        const countUsers = await User.countDocuments({ isDeleted: { $ne: true } });
+        const pages = Math.ceil(countUsers / pageSize);
 
-      res.send({ users, pages });
+        res.send({ users, pages, page, totalUsers: countUsers });
+      } else {
+        const users = await User.find({ isDeleted: { $ne: true } })
+          .sort({ createdAt: -1 })
+          .populate('roleId')
+          .populate('seller.tipoEstabelecimento');
+
+        res.send({ users, pages: 1, totalUsers: users.length });
+      }
     } catch (e) {
       console.log(e);
-      res.status(500).send({ message: 'Erro ao buscar usu�rios' });
+      res.status(500).send({ message: 'Erro ao buscar utilizadores' });
     }
+  })
+);
+
+// Criar utilizador (Admin)
+userRouter.post(
+  '/',
+  isAuth,
+  isAdmin,
+  expressAsyncHandler(async (req, res) => {
+    const { name, email, phoneNumber, password, isAdmin, isSeller, isDeliveryMan, roleId } = req.body;
+
+    const emailExist = await User.findOne({ email: email.toLowerCase().trim() });
+    if (emailExist) {
+      return res.status(409).send({ message: 'Já existe um utilizador registado com este e-mail.' });
+    }
+
+    const initialPassword = password && password.trim() ? password.trim() : 'password123';
+    const requireChange = !password || password.trim() === 'password123';
+
+    let defaultRoleCode = 'CLIENT';
+    if (isAdmin) defaultRoleCode = 'ADMIN';
+    else if (isDeliveryMan) defaultRoleCode = 'DRIVER';
+    else if (isSeller) defaultRoleCode = 'SELLER';
+
+    const newUser = new User({
+      name,
+      email: email.toLowerCase().trim(),
+      phoneNumber: phoneNumber ? (isNaN(phoneNumber) ? 840000000 : Number(phoneNumber)) : 840000000,
+      password: bcrypt.hashSync(initialPassword, 8),
+      isAdmin: Boolean(isAdmin),
+      isSeller: Boolean(isSeller),
+      isDeliveryMan: Boolean(isDeliveryMan),
+      role: defaultRoleCode,
+      roleId: roleId && mongoose.Types.ObjectId.isValid(roleId) ? roleId : null,
+      requirePasswordChange: requireChange,
+      isApproved: true,
+      status: isDeliveryMan ? 'Disponível' : 'Pendente',
+    });
+
+    const createdUser = await newUser.save();
+    res.status(201).send({
+      message: `Utilizador criado com sucesso! Palavra-passe inicial: "${initialPassword}".`,
+      user: createdUser,
+    });
+  })
+);
+
+// Notify Admin for Approval
+userRouter.post(
+  '/notify-approval',
+  isAuth,
+  expressAsyncHandler(async (req, res) => {
+    try {
+      const user = await User.findById(req.user._id);
+      if (user) {
+        if (user.isApproved) {
+          return res.status(400).send({ message: 'A sua conta já se encontra aprovada.' });
+        }
+        
+        const subject = 'Novo pedido de aprovação pendente';
+        const textHtml = `O utilizador <strong>${user.name}</strong> (${user.email}) acabou de notificar a administração e aguarda a aprovação da sua conta para poder começar a operar.<br/><br/>Por favor, aceda ao painel de administração para rever os dados do utilizador.`;
+        
+        await sendAdminNotificationEmail(subject, textHtml);
+        
+        res.send({ message: 'Administração notificada com sucesso.' });
+      } else {
+        res.status(404).send({ message: 'Utilizador não encontrado.' });
+      }
+    } catch (error) {
+      console.error('Error notifying admin:', error);
+      res.status(500).send({ message: 'Erro ao notificar a administração.' });
+    }
+  })
+);
+
+// Admin Create User
+userRouter.post(
+  '/',
+  isAuth,
+  isAdmin,
+  expressAsyncHandler(async (req, res) => {
+    const { name, email, phoneNumber, password, roleId, isAdmin: adminRole, isSeller, isDeliveryMan, isShopper, planId, services } = req.body;
+    
+    if (!name || !email) {
+      return res.status(400).send({ message: 'Nome e Email são obrigatórios.' });
+    }
+    const userExist = await User.findOne({ email });
+    if (userExist) {
+      return res.status(409).send({ message: 'Já existe um utilizador registado com este email.' });
+    }
+
+    let assignedRole = null;
+    if (roleId && mongoose.Types.ObjectId.isValid(roleId)) {
+      const roleDoc = await Role.findById(roleId);
+      if (roleDoc) assignedRole = roleDoc.code;
+    }
+
+    const rawPassword = password || 'password123';
+    const newUser = new User({
+      name,
+      email,
+      phoneNumber: phoneNumber || '',
+      password: bcrypt.hashSync(rawPassword, 8),
+      roleId: roleId && mongoose.Types.ObjectId.isValid(roleId) ? roleId : null,
+      role: assignedRole || (Boolean(adminRole) ? 'ADMIN' : (Boolean(isSeller) ? 'SELLER' : (Boolean(isDeliveryMan) ? 'DRIVER' : 'CLIENT'))),
+      isAdmin: Boolean(adminRole),
+      isSeller: Boolean(isSeller),
+      isDeliveryMan: Boolean(isDeliveryMan),
+      isShopper: Boolean(isShopper),
+      planId: planId || null,
+      services: services || [],
+      isApproved: true
+    });
+
+    if (newUser.isSeller) {
+      newUser.seller = {
+        name: name,
+        openstore: false
+      };
+    }
+
+    if (newUser.isDeliveryMan) {
+      newUser.deliveryman = {
+        name: name,
+        phoneNumber: phoneNumber || '',
+        register_conformance: "CONFORMANCE"
+      };
+      newUser.status = 'Disponível';
+      newUser.availability = 'active';
+    }
+
+    const createdUser = await newUser.save();
+    res.status(201).send({ message: 'Utilizador criado com sucesso.', user: createdUser });
   })
 );
 
@@ -117,13 +263,18 @@ userRouter.get(
       const page = Number(req.query.page) || 1;
       const pageSize = 10;
       const { tipoEstabelecimento } = req.query;
+      const all = req.query.all === 'true';
 
       const query = {
         isSeller: true,
-        isApproved: true,
-        isBanned: false,
         isDeleted: { $ne: true }
       };
+
+      if (!all) {
+        query.isApproved = true;
+        query.isBanned = false;
+        query['seller.tipoEstabelecimento'] = { $exists: true, $ne: null };
+      }
 
       if (tipoEstabelecimento && mongoose.Types.ObjectId.isValid(tipoEstabelecimento)) {
         query['seller.tipoEstabelecimento'] = tipoEstabelecimento;
@@ -144,10 +295,49 @@ userRouter.get(
       });
       const uniqueSellers = Array.from(uniqueSellersMap.values());
 
-      // Pagina��o
-      const countSellers = uniqueSellers.length;
+      if (all) {
+        return res.send({
+          sellers: uniqueSellers,
+          pages: 1,
+          countSellers: uniqueSellers.length,
+          currentPage: 1,
+        });
+      }
+
+      // Filtrar por carteira: saldo mínimo de 50 MT (exceto se primeira venda gratuita)
+      const Provider = mongoose.model('Provider');
+      const Wallet = mongoose.model('Wallet');
+      const sellerUserIds = uniqueSellers.map(s => s._id);
+
+      const providers = await Provider.find({ userId: { $in: sellerUserIds } }, '_id userId');
+      const providerIds = providers.map(p => p._id);
+
+      const wallets = await Wallet.find({
+        $or: [
+          { ownerId: { $in: [...sellerUserIds, ...providerIds] } },
+          { userId: { $in: sellerUserIds } }
+        ]
+      });
+
+      const walletMap = new Map();
+      wallets.forEach(w => {
+        if (w.userId) walletMap.set(w.userId.toString(), w);
+        if (w.ownerId) walletMap.set(w.ownerId.toString(), w);
+      });
+
+      const visibleSellers = uniqueSellers.filter(s => {
+        if (!s.seller?.hasUsedFreeSale) return true; // Primeira venda gratuita
+        const wallet = walletMap.get(s._id.toString());
+        if (!wallet || wallet.balance < 50) {
+          return false;
+        }
+        return true;
+      });
+
+      // Paginação
+      const countSellers = visibleSellers.length;
       const pages = Math.ceil(countSellers / pageSize);
-      const paginatedSellers = uniqueSellers.slice(pageSize * (page - 1), pageSize * page);
+      const paginatedSellers = visibleSellers.slice(pageSize * (page - 1), pageSize * page);
 
       res.send({
         sellers: paginatedSellers,
@@ -169,7 +359,7 @@ userRouter.post(
 
 
 
-    // Buscar usu�rio vendedor
+    // Buscar usurio vendedor
     const isEmail = phoneNumber.includes('@');
     const query = isEmail
       ? { email: phoneNumber, isSeller: true }
@@ -177,9 +367,9 @@ userRouter.post(
 
     const user = await User.findOne(query);
 
-    // ? Usu�rio n�o existe
+    // ? Usurio no existe
     if (!user) {
-      return res.status(401).send({ message: 'Usu�rio n�o encontrado ou n�o � vendedor' });
+      return res.status(401).send({ message: 'Usurio no encontrado ou no  vendedor' });
     }
 
     // ? Conta banida
@@ -192,7 +382,7 @@ userRouter.post(
     // ? Senha errada
     const isPasswordCorrect = bcrypt.compareSync(password, user.password);
     if (!isPasswordCorrect) {
-      return res.status(401).send({ message: 'Senha inv�lida' });
+      return res.status(401).send({ message: 'Senha invlida' });
     }
 
     // Atualizar token do dispositivo, se fornecido
@@ -232,22 +422,62 @@ userRouter.get(
 
       const user = await User.findById(req.params.id)
         .populate('seller.province')
-        .populate('seller.tipoEstabelecimento'); // Adicionado populate para tipoEstabelecimento
+        .populate('seller.tipoEstabelecimento');
 
       if (user) {
-        res.send({
+        return res.send({
           ...user.toObject(),
           seller: {
-            ...user.seller.toObject(),
-            tipoEstabelecimento: user.seller.tipoEstabelecimento?.name || 'N�o especificado'
+            ...(user.seller && typeof user.seller.toObject === 'function' ? user.seller.toObject() : user.seller),
+            tipoEstabelecimento: user.seller?.tipoEstabelecimento?.name || 'Não especificado'
           }
         });
-      } else {
-        res.status(404).send({ message: 'Utilizador n�o encontrado' });
       }
+
+      // Se não encontrou o utilizador por ID, tenta procurar se o ID pertence a um Provider
+      const provider = await Provider.findById(req.params.id).populate('userId');
+      if (provider) {
+        if (provider.userId) {
+          const providerUser = await User.findById(provider.userId);
+          if (providerUser) {
+            const baseSeller = providerUser.seller && typeof providerUser.seller.toObject === 'function'
+              ? providerUser.seller.toObject()
+              : (providerUser.seller || {});
+            return res.send({
+              ...providerUser.toObject(),
+              name: provider.name || providerUser.name,
+              seller: {
+                ...baseSeller,
+                name: provider.name || baseSeller.name,
+                logo: provider.logo || baseSeller.logo,
+                address: provider.location?.address || provider.address || baseSeller.address,
+                province: provider.location?.province || provider.province || baseSeller.province || 'Maputo',
+                description: provider.description || baseSeller.description,
+                latitude: provider.location?.lat || baseSeller.latitude,
+                longitude: provider.location?.lng || baseSeller.longitude,
+                openstore: baseSeller.openstore !== undefined ? baseSeller.openstore : true
+              }
+            });
+          }
+        }
+        return res.send({
+          _id: provider._id,
+          name: provider.name,
+          email: provider.email || '',
+          seller: {
+            name: provider.name,
+            logo: provider.logo,
+            address: provider.address,
+            province: provider.province || 'Maputo',
+            description: provider.description
+          }
+        });
+      }
+
+      res.status(404).send({ message: 'Utilizador/Estabelecimento não encontrado' });
     } catch (error) {
-      console.error('Erro ao buscar usu�rio:', error);
-      res.status(500).send({ message: 'Erro interno ao buscar usu�rio' });
+      console.error('Erro ao buscar utilizador:', error);
+      res.status(500).send({ message: 'Erro interno ao buscar utilizador' });
     }
   })
 );
@@ -299,6 +529,87 @@ userRouter.delete(
     }
   })
 );
+
+// PUT /api/users/seller/location (Permite editar/atualizar a localização do estabelecimento do vendedor)
+userRouter.put(
+  '/seller/location',
+  isAuth,
+  expressAsyncHandler(async (req, res) => {
+    try {
+      const user = await User.findById(req.user._id);
+      if (!user) {
+        return res.status(404).send({ message: 'Usuário não encontrado.' });
+      }
+
+      if (!user.isSeller) {
+        return res.status(400).send({ message: 'A conta do utilizador não é um perfil de vendedor.' });
+      }
+
+      const { address, province, latitude, longitude } = req.body;
+
+      if (!user.seller) user.seller = {};
+
+      if (address !== undefined) user.seller.address = address;
+      if (province !== undefined) {
+        if (mongoose.Types.ObjectId.isValid(province)) {
+          user.seller.province = province;
+        } else {
+          const Province = mongoose.model('Province');
+          const foundProv = await Province.findOne({ name: { $regex: new RegExp(`^${province}$`, 'i') } });
+          if (foundProv) user.seller.province = foundProv._id;
+        }
+      }
+      if (latitude !== undefined) user.seller.latitude = String(latitude);
+      if (longitude !== undefined) user.seller.longitude = String(longitude);
+
+      // Sincronizar localização geográfica no modelo User
+      const latNum = parseFloat(user.seller.latitude);
+      const lngNum = parseFloat(user.seller.longitude);
+      if (!isNaN(latNum) && !isNaN(lngNum)) {
+        user.latitude = String(latNum);
+        user.longitude = String(lngNum);
+        user.location = user.seller.address || user.location;
+        user.locationGeo = {
+          type: 'Point',
+          coordinates: [lngNum, latNum]
+        };
+      }
+
+      await user.save();
+
+      // Sincronizar no Provider vinculado
+      try {
+        const Provider = mongoose.model('Provider');
+        let provider = await Provider.findOne({ $or: [{ userId: user._id }, { ownerId: user._id }] });
+        if (provider) {
+          provider.location = {
+            lat: user.seller.latitude,
+            lng: user.seller.longitude,
+            address: user.seller.address,
+            province: user.seller.province
+          };
+          await provider.save();
+        }
+      } catch (provErr) {
+        console.error('Erro ao sincronizar Provider location:', provErr);
+      }
+
+      const updatedUser = await User.findById(user._id)
+        .populate('seller.province')
+        .populate('seller.tipoEstabelecimento');
+
+      res.send({
+        message: 'Localização do estabelecimento atualizada com sucesso.',
+        seller: updatedUser.seller,
+        locationGeo: updatedUser.locationGeo
+      });
+    } catch (error) {
+      console.error('Erro ao atualizar localização do vendedor:', error);
+      res.status(500).send({ message: 'Erro ao atualizar a localização do estabelecimento.', error: error.message });
+    }
+  })
+);
+
 userRouter.put(
   '/profile',
   isAuth,
@@ -307,44 +618,69 @@ userRouter.put(
       const user = await User.findById(req.user._id);
 
       if (user) {
+        if (req.body.name && (req.body.name.includes('@') || /\d/.test(req.body.name))) {
+          return res.status(400).send({ message: 'O nome não pode conter números ou o caractere @' });
+        }
         user.name = req.body.name || user.name;
         user.email = req.body.email || user.email;
-        user.profileImage = req.body.profileImage || user.profileImage;
-        user.isSeller = req.body.isSeller;
+        if (req.body.phoneNumber !== undefined) user.phoneNumber = req.body.phoneNumber;
+        if (req.body.address !== undefined) user.address = req.body.address;
+        if (req.body.profileImage !== undefined) user.profileImage = req.body.profileImage;
+        if (req.body.isSeller !== undefined) user.isSeller = Boolean(req.body.isSeller);
         
         if (req.body.preferredPaymentMethod) {
             user.preferredPaymentMethod = req.body.preferredPaymentMethod;
         }
 
-        if (req.body.isSeller) {
+        if (user.isSeller) {
+          const currentSeller = user.seller && typeof user.seller.toObject === 'function' ? user.seller.toObject() : (user.seller || {});
           user.seller = {
-            ...user.seller,
-            name: req.body.sellerName || req.body.seller?.name || user.seller.name,
-            description: req.body.sellerDescription || req.body.seller?.description || user.seller.description,
-            logo: req.body.sellerLogo || req.body.seller?.logo || user.seller.logo,
-            opentime: req.body.opentime || req.body.seller?.opentime || user.seller.opentime,
-            closetime: req.body.closetime || req.body.seller?.closetime || user.seller.closetime,
-            province: req.body.sellerLocation || req.body.seller?.province || user.seller.province,
-            address: req.body.sellerAddress || req.body.seller?.address || user.seller.address,
-            phoneNumberAccount: req.body.phoneNumberAccount || req.body.seller?.phoneNumberAccount || user.seller.phoneNumberAccount,
-            alternativePhoneNumberAccount: req.body.alternativePhoneNumberAccount || req.body.seller?.alternativePhoneNumberAccount || user.seller.alternativePhoneNumberAccount,
-            accountType: req.body.accountType || req.body.seller?.accountType || user.seller.accountType,
-            accountNumber: req.body.accountNumber || req.body.seller?.accountNumber || user.seller.accountNumber,
-            latitude: req.body.latitude || req.body.seller?.latitude || user.seller.latitude,
-            longitude: req.body.longitude || req.body.seller?.longitude || user.seller.longitude,
-            alternativeAccountType: req.body.alternativeAccountType || req.body.seller?.alternativeAccountType || user.seller.alternativeAccountType,
-            alternativeAccountNumber: req.body.alternativeAccountNumber || req.body.seller?.alternativeAccountNumber || user.seller.alternativeAccountNumber,
-            workDayAndTime: req.body.workDaysWithTime || req.body.seller?.workDayAndTime || user.seller.workDayAndTime,
-            tipoEstabelecimento: req.body.tipoEstabelecimento || req.body.seller?.tipoEstabelecimento || user.seller.tipoEstabelecimento // Adicionado tipoEstabelecimento
+            ...currentSeller,
+            name: req.body.sellerName || req.body.seller?.name || currentSeller.name || user.name,
+            description: req.body.sellerDescription || req.body.seller?.description || currentSeller.description,
+            logo: req.body.sellerLogo || req.body.profileImage || req.body.seller?.logo || currentSeller.logo,
+            opentime: req.body.opentime || req.body.seller?.opentime || currentSeller.opentime,
+            closetime: req.body.closetime || req.body.seller?.closetime || currentSeller.closetime,
+            province: req.body.sellerLocation || req.body.seller?.province || currentSeller.province,
+            address: req.body.sellerAddress || req.body.seller?.address || currentSeller.address || user.address,
+            phoneNumberAccount: req.body.phoneNumberAccount || req.body.seller?.phoneNumberAccount || currentSeller.phoneNumberAccount,
+            alternativePhoneNumberAccount: req.body.alternativePhoneNumberAccount || req.body.seller?.alternativePhoneNumberAccount || currentSeller.alternativePhoneNumberAccount,
+            bankAccount: req.body.bankAccount || req.body.seller?.bankAccount || currentSeller.bankAccount,
+            accountType: req.body.accountType || req.body.seller?.accountType || currentSeller.accountType,
+            accountNumber: req.body.accountNumber || req.body.seller?.accountNumber || currentSeller.accountNumber,
+            latitude: req.body.latitude || req.body.seller?.latitude || currentSeller.latitude,
+            longitude: req.body.longitude || req.body.seller?.longitude || currentSeller.longitude,
+            alternativeAccountType: req.body.alternativeAccountType || req.body.seller?.alternativeAccountType || currentSeller.alternativeAccountType,
+            alternativeAccountNumber: req.body.alternativeAccountNumber || req.body.seller?.alternativeAccountNumber || currentSeller.alternativeAccountNumber,
+            workDayAndTime: req.body.workDaysWithTime || req.body.seller?.workDayAndTime || currentSeller.workDayAndTime,
+            tipoEstabelecimento: req.body.tipoEstabelecimento || req.body.seller?.tipoEstabelecimento || currentSeller.tipoEstabelecimento,
+            openstore: req.body.openstore !== undefined ? Boolean(req.body.openstore) : (req.body.seller?.openstore !== undefined ? Boolean(req.body.seller.openstore) : (currentSeller.openstore !== false))
           };
+
+          if (req.body.openstore !== undefined) {
+            user.seller.storeStatus = req.body.openstore ? 'OPEN' : 'CLOSED_BY_SUPPLIER';
+          }
+
+          // Sincronizar localização geográfica no modelo User
+          const latNum = parseFloat(user.seller.latitude);
+          const lngNum = parseFloat(user.seller.longitude);
+          if (!isNaN(latNum) && !isNaN(lngNum)) {
+            user.latitude = String(latNum);
+            user.longitude = String(lngNum);
+            user.location = user.seller.address || user.location;
+            user.locationGeo = {
+              type: 'Point',
+              coordinates: [lngNum, latNum]
+            };
+          }
 
           try {
             const Provider = mongoose.model('Provider');
-            let provider = await Provider.findOne({ ownerId: user._id, providerType: 'BUSINESS' });
+            let provider = await Provider.findOne({ userId: user._id });
             if (!provider) {
-              provider = new Provider({ ownerId: user._id, providerType: 'BUSINESS', status: 'active' });
+              provider = new Provider({ userId: user._id, providerType: 'BUSINESS', status: 'active' });
             }
-            provider.name = user.seller.name;
+            provider.name = user.seller.name || user.name;
             provider.categoryId = user.seller.tipoEstabelecimento;
             provider.location = {
               lat: user.seller.latitude,
@@ -363,8 +699,8 @@ userRouter.put(
           } catch (e) {
             console.log('Erro ao sincronizar Provider: ', e);
           }
-        } else {
-          // Limpa os dados do seller se n�o for mais um vendedor
+        } else if (req.body.isSeller === false) {
+          // Limpa os dados do seller apenas se for explicitamente desativado
           user.seller = {
             name: "",
             description: "",
@@ -380,7 +716,7 @@ userRouter.put(
             alternativeAccountType: "",
             alternativeAccountNumber: "",
             workDayAndTime: [],
-            tipoEstabelecimento: null // Adicionado tipoEstabelecimento
+            tipoEstabelecimento: null
           };
         }
 
@@ -410,7 +746,13 @@ userRouter.put(
           _id: updatedUser._id,
           name: updatedUser.name,
           email: updatedUser.email,
+          phoneNumber: updatedUser.phoneNumber,
+          address: updatedUser.address,
           profileImage: updatedUser.profileImage,
+          sellerLogo: updatedUser.seller?.logo || updatedUser.profileImage,
+          role: updatedUser.role,
+          partnerId: updatedUser.partnerId,
+          isPartner: updatedUser.role === 'PARTNER' || Boolean(updatedUser.isPartner),
           isAdmin: updatedUser.isAdmin,
           isDeliveryMan: updatedUser.isDeliveryMan,
           isSeller: updatedUser.isSeller,
@@ -423,7 +765,7 @@ userRouter.put(
           token: generateToken(updatedUser),
         });
       } else {
-        res.status(404).send({ message: 'Usu�rio n�o encontrado' });
+        res.status(404).send({ message: 'Usurio no encontrado' });
       }
     } catch (error) {
       console.error('Erro ao atualizar perfil:', error);
@@ -440,6 +782,10 @@ userRouter.put(
   expressAsyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
     if (user) {
+      const wasBanned = user.isBanned;
+      if (req.body.name && (req.body.name.includes('@') || /\d/.test(req.body.name))) {
+        return res.status(400).send({ message: 'O nome não pode conter números ou o caractere @' });
+      }
       user.name = req.body.name || user.name;
       user.email = req.body.email || user.email;
       user.isAdmin = Boolean(req.body.isAdmin !== undefined ? req.body.isAdmin : user.isAdmin);
@@ -448,6 +794,50 @@ userRouter.put(
       user.isDeliveryMan = Boolean(req.body.isDeliveryMan !== undefined ? req.body.isDeliveryMan : user.isDeliveryMan);
       user.isApproved = Boolean(req.body.isApproved !== undefined ? req.body.isApproved : user.isApproved);
       user.phoneNumber = req.body.phoneNumber || user.phoneNumber;
+
+      if (req.body.roleId !== undefined) {
+        if (req.body.roleId && mongoose.Types.ObjectId.isValid(req.body.roleId)) {
+          user.roleId = req.body.roleId;
+          const roleDoc = await Role.findById(req.body.roleId);
+          if (roleDoc) {
+            user.role = roleDoc.code;
+            const isPartnerRole =
+              roleDoc.code === 'PARTNER' ||
+              (roleDoc.name && (
+                roleDoc.name.toLowerCase().includes('parceiro') ||
+                roleDoc.name.toLowerCase().includes('gestor') ||
+                roleDoc.name.toLowerCase().includes('frota')
+              ));
+
+            if (isPartnerRole) {
+              user.isPartner = true;
+              user.role = 'PARTNER';
+
+              const Partner = mongoose.model('Partner');
+              let partnerDoc = await Partner.findOne({ $or: [{ userId: user._id }, { email: user.email }] });
+              if (!partnerDoc) {
+                partnerDoc = await Partner.create({
+                  name: user.name || 'Parceiro',
+                  companyName: user.name || 'Empresa Parceira',
+                  email: user.email,
+                  phone: String(user.phoneNumber || ''),
+                  phoneNumber: String(user.phoneNumber || ''),
+                  userId: user._id,
+                  status: 'ACTIVE',
+                  isActive: true,
+                });
+              }
+              user.partnerId = partnerDoc._id;
+            }
+          }
+        } else {
+          user.roleId = null;
+          user.role = user.isAdmin ? 'ADMIN' : (user.isSeller ? 'SELLER' : (user.isDeliveryMan ? 'DRIVER' : 'CLIENT'));
+          if (user.role !== 'PARTNER') {
+            user.isPartner = false;
+          }
+        }
+      }
 
       // Se o Admin atualizar os dados do Seller (Fornecedor)
       if (user.isSeller && req.body.seller) {
@@ -463,6 +853,7 @@ userRouter.put(
           longitude: req.body.seller.longitude || user.seller?.longitude,
           phoneNumberAccount: req.body.seller.phoneNumberAccount !== undefined ? req.body.seller.phoneNumberAccount : user.seller?.phoneNumberAccount,
           alternativePhoneNumberAccount: req.body.seller.alternativePhoneNumberAccount !== undefined ? req.body.seller.alternativePhoneNumberAccount : user.seller?.alternativePhoneNumberAccount,
+          bankAccount: req.body.seller.bankAccount !== undefined ? req.body.seller.bankAccount : user.seller?.bankAccount,
         };
       }
 
@@ -476,12 +867,129 @@ userRouter.put(
         await Product.updateMany({ seller: user._id }, { $set: { isActive: user.isApproved } });
       }
 
+      // ** Sincronizações de aprovação do Motorista **
+      if (user.isDeliveryMan) {
+        if (!user.deliveryman) user.deliveryman = {};
+        if (user.isApproved) {
+          user.status = 'Disponível';
+          user.availability = 'active';
+          user.deliveryman.register_conformance = 'CONFORMANCE';
+        } else if (user.isBanned) {
+          user.status = 'Inativo';
+          user.availability = 'inactive';
+          user.deliveryman.register_conformance = 'INCONFORMANCE';
+        } else {
+          user.status = 'Pendente';
+          user.availability = 'inactive';
+          user.deliveryman.register_conformance = 'PENDING_CONFORMANCE';
+        }
+        user.markModified('deliveryman');
+      }
+
       await user.save();
 
-      // Emitir evento pelo socket para real-time reload na app (ex: aprovação de motorista)
+      // Enviar e-mail se o estado de bloqueio (isBanned) foi alterado
+      if (wasBanned !== user.isBanned && user.email) {
+        sendUserBlockStatusEmail(user.email, user.name, user.isBanned);
+      }
+
+      if (user.isSeller) {
+        try {
+          const Provider = mongoose.model('Provider');
+          let provider = await Provider.findOne({ userId: user._id, providerType: 'BUSINESS' });
+          if (!provider) {
+            provider = new Provider({ userId: user._id, providerType: 'BUSINESS', status: 'active' });
+          }
+          provider.name = user.seller.name;
+          provider.categoryId = user.seller.tipoEstabelecimento;
+          provider.location = {
+            lat: user.seller.latitude,
+            lng: user.seller.longitude,
+            address: user.seller.address,
+            province: user.seller.province
+          };
+          provider.businessData = {
+            logo: user.seller.logo,
+            description: user.seller.description,
+            openTime: user.seller.opentime,
+            closeTime: user.seller.closetime,
+            isOpen: user.seller.openstore
+          };
+          // Se for Inativo, suspended
+          provider.status = user.isBanned ? 'suspended' : 'active';
+          
+          await provider.save();
+        } catch (e) {
+          console.log('Erro ao sincronizar Provider no admin: ', e);
+        }
+      }
+
+      // ** Notificações e Sockets em Tempo Real **
       const io = req.app.get('io');
+      const users = req.app.get('users') || [];
+
+      // 1. Notificar Motorista
+      if (user.isDeliveryMan) {
+        try {
+          const payload = {
+            status: user.status,
+            register_conformance: user.deliveryman?.register_conformance,
+            isApproved: user.status === 'Disponível',
+            message: user.status === 'Disponível'
+              ? '✅ A sua conta foi aprovada! Já pode receber pedidos.'
+              : user.status === 'Inativo'
+                ? '❌ A sua conta foi suspensa. Contacte o suporte.'
+                : '⏳ A sua conta está em análise.',
+          };
+
+          if (io) {
+            // Emissão para a sala (room) do motorista
+            io.to(`driver_${user._id}`).emit('driver_status_updated', payload);
+            
+            // Emissão directa se socketID estiver activo
+            const activeUserSocket = users.find(u => u._id && u._id.toString() === user._id.toString());
+            if (activeUserSocket?.socketId) {
+              io.to(activeUserSocket.socketId).emit('driver_status_updated', payload);
+            }
+          }
+
+          // Enviar Notificação Push via FCM/Expo
+          if (user.deviceToken) {
+            const { sendNotification } = await import('../utils/sendNotification.js');
+            await sendNotification(
+              user.deviceToken,
+              user.status === 'Disponível' ? 'Conta Aprovada 🚀' : 'Conta Atualizada 🔔',
+              user.status === 'Disponível'
+                ? 'A sua conta foi aprovada! Já pode receber pedidos e começar a trabalhar.'
+                : user.status === 'Inativo'
+                  ? 'A sua conta foi suspensa pelo Administrador.'
+                  : 'A sua conta de motorista está em análise.'
+            );
+          }
+        } catch (socketError) {
+          console.error('Erro ao notificar motorista:', socketError);
+        }
+      }
+
+      // 2. Notificar Fornecedor (Seller)
+      if (user.isSeller && user.isApproved) {
+        try {
+          if (user.deviceToken) {
+            const { sendNotification } = await import('../utils/sendNotification.js');
+            await sendNotification(
+              user.deviceToken,
+              'Conta de Fornecedor Aprovada 🚀',
+              'A sua conta de fornecedor foi aprovada! O seu estabelecimento está agora ativo e visível para os clientes.'
+            );
+          }
+        } catch (pushError) {
+          console.error('Erro ao enviar push notification para fornecedor:', pushError);
+        }
+      }
+
+      // 3. Emitir evento geral do utilizador
       if (io) {
-        io.emit('userStatusChanged', {
+        io.to(`user_${user._id.toString()}`).emit('userStatusChanged', {
           userId: user._id,
           isApproved: user.isApproved,
           isBanned: user.isBanned,
@@ -491,7 +999,7 @@ userRouter.put(
 
       res.send({ message: 'Utilizador Actualizado Com Sucesso' });
     } else {
-      res.status(404).send({ message: 'Utilizador n�o encontrado' });
+      res.status(404).send({ message: 'Utilizador no encontrado' });
     }
   })
 );
@@ -530,8 +1038,8 @@ userRouter.get(
       const countUsers = await User.countDocuments(query);
       const pages = Math.ceil(countUsers / pageSize);
 
-      // REMOVA COMPLETAMENTE O FILTRO DE DUPLICATAS - n�o � necess�rio
-      // O MongoDB j� garante que n�o retorna documentos duplicados
+      // REMOVA COMPLETAMENTE O FILTRO DE DUPLICATAS - no  necessrio
+      // O MongoDB j garante que no retorna documentos duplicados
 
       const formattedUsers = users.map(user => ({
         _id: user._id,
@@ -590,7 +1098,7 @@ userRouter.get(
 //       await user.save();
 //       res.status(201).send({user,  message: 'Loja Actualizada com Sucesso' });
 //     } else {
-//       res.status(404).send({ message: 'Utilizador n�o encontrado' });
+//       res.status(404).send({ message: 'Utilizador no encontrado' });
 //     }
 //   })
 // );
@@ -603,20 +1111,49 @@ userRouter.put(
 
     if (user) {
       const isOpenStore = Boolean(req.body.isopenstore);
+
+      if (isOpenStore) {
+        // Verificar se o saldo é suficiente
+        const Settings = mongoose.model('Settings');
+        const minBalSetting = await Settings.findOne({ key: 'minimum_recommended_balance' });
+        const minBalance = minBalSetting ? Number(minBalSetting.value) : 50;
+
+        const isFreeSaleAvailable = user.seller?.free_sale_available !== false && !user.seller?.free_sale_used;
+
+        if (!isFreeSaleAvailable) {
+          const { getWallet } = await import('../services/walletService.js');
+          const wallet = await getWallet(user._id, 'seller');
+          if (!wallet || wallet.balance < minBalance) {
+            return res.status(400).send({ 
+              message: `Não é possível abrir a loja. O saldo mínimo de segurança da sua carteira deve ser de ${minBalance.toFixed(2)} MT. Efetue um carregamento para poder receber pedidos.` 
+            });
+          }
+        }
+        user.seller.storeStatus = 'OPEN';
+      } else {
+        user.seller.storeStatus = 'CLOSED_BY_SUPPLIER';
+      }
+
       user.seller.openstore = isOpenStore;
 
       await user.save();
 
-      // Atualizar todos os produtos com o estado atual da loja
+      // Find the Provider for this user
+      const provider = await Provider.findOne({ userId: req.params.id });
+      const targetSellerId = provider ? provider._id : req.params.id;
+
+      // Atualizar todos os produtos com o estado atual da loja usando o ID do Provider
       await Product.updateMany(
-        { seller: req.params.id },
+        { seller: targetSellerId },
         { isSellerOpen: isOpenStore }
       );
 
       // Emitir evento pelo socket
       const io = req.app.get('io');
       io.emit('storeStatusChanged', {
-        sellerId: req.params.id,
+        sellerId: targetSellerId,
+        userId: req.params.id,
+        sellerName: user.seller?.name || user.name,
         isOpen: user.seller.openstore,
       });
 
@@ -631,12 +1168,12 @@ userRouter.put(
 );
 
 const transporter = nodemailer.createTransport({
-  host: 'smtp.gmail.com', // Example: 'Gmail', 'Yahoo', 'Outlook'
-  port: 587,
-  secure: false,
+  host: process.env.EMAIL_HOST || 'smtp.gmail.com',
+  port: process.env.EMAIL_PORT || 587,
+  secure: process.env.EMAIL_PORT == 465,
   auth: {
-    user: 'mauro.patricio1@gmail.com',      // Your email address
-    pass: 'kfgg cmdk hvsp ctil',         // Your email password
+    user: process.env.EMAIL_USER || 'mauro.patricio1@gmail.com',
+    pass: process.env.EMAIL_PASSWORD || 'kfgg cmdk hvsp ctil',
   },
   tls: {
     rejectUnauthorized: false
@@ -700,18 +1237,49 @@ userRouter.patch(
       return res.status(404).json({ message: 'Utilizador n�o encontrado' });
     }
 
-    user.seller.openstore = Boolean(isOpenStore);
+    const targetOpen = Boolean(isOpenStore);
+    if (targetOpen) {
+      const Settings = mongoose.model('Settings');
+      const minBalSetting = await Settings.findOne({ key: 'minimum_recommended_balance' });
+      const minBalance = minBalSetting ? Number(minBalSetting.value) : 50;
+
+      const isFreeSaleAvailable = user.seller?.free_sale_available !== false && !user.seller?.free_sale_used;
+
+      if (!isFreeSaleAvailable) {
+        const { getWallet } = await import('../services/walletService.js');
+        const wallet = await getWallet(user._id, 'seller');
+        if (!wallet || wallet.balance < minBalance) {
+          return res.status(400).json({ 
+            message: `Não é possível abrir a loja. O saldo mínimo de segurança da sua carteira deve ser de ${minBalance.toFixed(2)} MT. Efetue um carregamento para poder receber pedidos.` 
+          });
+        }
+      }
+      user.seller.storeStatus = 'OPEN';
+    } else {
+      user.seller.storeStatus = 'CLOSED_BY_SUPPLIER';
+    }
+
+    user.seller.openstore = targetOpen;
     await user.save();
 
-    // Atualiza o estado dos produtos da loja
+    // Find the Provider for this user
+    const provider = await Provider.findOne({ userId: req.params.id });
+    const targetSellerId = provider ? provider._id : req.params.id;
+
+    // Atualiza o estado dos produtos da loja usando o ID do Provider
     await Product.updateMany(
-      { seller: req.params.id },
+      { seller: targetSellerId },
       { isSellerOpen: Boolean(isOpenStore) }
     );
 
-    // Notifica��o via socket
+    // Notificao via socket
     const io = req.app.get('io');
-    io.emit('storeStatusChanged', { sellerId: req.params.id, isOpen: Boolean(isOpenStore) });
+    io.emit('storeStatusChanged', { 
+      sellerId: targetSellerId, 
+      userId: req.params.id,
+      sellerName: user.seller?.name || user.name,
+      isOpen: Boolean(isOpenStore) 
+    });
 
     res.status(200).json({ message: 'Estado da loja atualizado com sucesso', isOpenStore: Boolean(isOpenStore) });
   })
@@ -919,7 +1487,9 @@ userRouter.post('/verify-otp', expressAsyncHandler(async (req, res) => {
     photo: user.photo,
     email: user.email,
     phoneNumber: user.phoneNumber,
-    isDeliveryMan: user.isDeliveryMan,
+    role: user.role || (user.isAdmin ? 'ADMIN' : (user.isSeller ? 'SELLER' : (user.isDeliveryMan ? 'DRIVER' : 'CLIENT'))),
+    roleId: user.roleId || null,
+    isDeliveryMan: user.isDeliveryMan || user.role === 'DRIVER',
     deliveryman: user.deliveryman,
     savedLocations: user.savedLocations || [],
     createdAt: user.createdAt,
@@ -976,46 +1546,78 @@ userRouter.post('/forgot-password', expressAsyncHandler(async (req, res) => {
   });
 }));
 
-// --- ROTA DE RESET DE PASSWORD (ADMIN) ---
+// --- ROTA DE RESET DE PASSWORD (ADMIN & GESTOR DE FROTA/PARCEIRO) ---
 userRouter.put(
   '/:id/reset-password',
   isAuth,
-  isAdmin,
   expressAsyncHandler(async (req, res) => {
     const user = await User.findById(req.params.id);
-    if (user) {
-      user.password = bcrypt.hashSync('password123', 8);
-      user.requirePasswordChange = true;
-      const updatedUser = await user.save();
-      res.send({ message: 'Palavra-passe redefinida para password123. O utilizador terá de a alterar no próximo login.', user: updatedUser });
-    } else {
-      res.status(404).send({ message: 'Utilizador não encontrado.' });
+    if (!user) {
+      return res.status(404).send({ message: 'Utilizador não encontrado.' });
     }
-  })
-);
 
-// --- ROTA DE FORÇAR UPDATE DE PASSWORD (USER) ---
-userRouter.put(
-  '/:id/force-update-password',
-  expressAsyncHandler(async (req, res) => {
-    const user = await User.findById(req.params.id);
-    if (user) {
-      if (req.body.password) {
-        user.password = bcrypt.hashSync(req.body.password, 8);
-        user.requirePasswordChange = false;
-      }
-      const updatedUser = await user.save();
+    const isUserAdmin = req.user.isAdmin || req.user.role === 'ADMIN';
+    const isPartnerManager = (req.user.role === 'PARTNER' || req.user.isPartner) && (
+      (user.partnerId && String(user.partnerId) === String(req.user.partnerId || req.user._id)) ||
+      String(user._id) === String(req.user._id)
+    );
 
-      res.send({
+    if (!isUserAdmin && !isPartnerManager) {
+      return res.status(403).send({ message: 'Acesso negado. Apenas administradores ou o gestor de frota responsável podem redefinir a palavra-passe.' });
+    }
+
+    const defaultPass = req.body.password && req.body.password.trim() ? req.body.password.trim() : 'password123';
+    user.password = bcrypt.hashSync(defaultPass, 8);
+    user.requirePasswordChange = true;
+    const updatedUser = await user.save();
+
+    res.send({ 
+      message: `Palavra-passe de ${updatedUser.name} redefinida para "${defaultPass}". O utilizador terá de a alterar no próximo login.`, 
+      user: {
         _id: updatedUser._id,
         name: updatedUser.name,
         email: updatedUser.email,
         requirePasswordChange: updatedUser.requirePasswordChange,
-        token: generateToken(updatedUser),
-      });
-    } else {
-      res.status(404).send({ message: 'Utilizador não encontrado.' });
+      }
+    });
+  })
+);
+
+// --- ROTA DE FORÇAR UPDATE DE PASSWORD (USER NO PRIMEIRO LOGIN) ---
+userRouter.put(
+  '/:id/force-update-password',
+  expressAsyncHandler(async (req, res) => {
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).send({ message: 'Utilizador não encontrado.' });
     }
+
+    const newPassword = req.body.password;
+    if (!newPassword || newPassword.length < 6) {
+      return res.status(400).send({ message: 'A nova palavra-passe deve ter pelo menos 6 caracteres.' });
+    }
+
+    if (newPassword === 'password123') {
+      return res.status(400).send({ message: 'A nova palavra-passe não pode ser a senha padrão "password123".' });
+    }
+
+    user.password = bcrypt.hashSync(newPassword, 8);
+    user.requirePasswordChange = false;
+    const updatedUser = await user.save();
+
+    res.send({
+      _id: updatedUser._id,
+      name: updatedUser.name,
+      email: updatedUser.email,
+      role: updatedUser.role,
+      isAdmin: updatedUser.isAdmin,
+      isDeliveryMan: updatedUser.isDeliveryMan,
+      isSeller: updatedUser.isSeller,
+      isPartner: updatedUser.isPartner,
+      requirePasswordChange: false,
+      token: generateToken(updatedUser),
+      message: 'Palavra-passe atualizada com sucesso!',
+    });
   })
 );
 
@@ -1026,27 +1628,27 @@ userRouter.post(
 
     let user = null;
 
-    // --- Buscar usu�rio por email ou telefone ---
+    // --- Buscar usuário por email ou telefone ---
     if (email) {
-      user = await User.findOne({ email });
+      user = await User.findOne({ email }).populate('roleId');
     } else if (phoneNumber) {
       if (typeof phoneNumber === 'string' && phoneNumber.includes('@')) {
-        user = await User.findOne({ email: phoneNumber });
+        user = await User.findOne({ email: phoneNumber }).populate('roleId');
       } else if (!isNaN(phoneNumber)) {
-        user = await User.findOne({ phoneNumber });
+        user = await User.findOne({ phoneNumber }).populate('roleId');
       } else {
-        return res.status(400).send({ message: 'N�mero de telefone inv�lido.' });
+        return res.status(400).send({ message: 'Número de telefone inválido.' });
       }
     } else {
-      return res.status(400).send({ message: 'E-mail ou Telefone s�o obrigat�rios.' });
+      return res.status(400).send({ message: 'E-mail ou Telefone são obrigatórios.' });
     }
 
-    // --- Verificar se usu�rio existe ---
+    // --- Verificar se usuário existe ---
     if (!user) {
-      return res.status(401).send({ message: 'Conta/Usu�rio n�o encontrado.' });
+      return res.status(401).send({ message: 'Conta/Usuário não encontrado.' });
     }
 
-    // --- Verificar se est� banido ---
+    // --- Verificar se está banido ---
     if (user.isBanned) {
       return res.status(401).send({
         message: 'Esta conta foi BANIDA. Por favor, contacte o Administrador.',
@@ -1056,26 +1658,66 @@ userRouter.post(
     // --- Verificar senha ---
     const passwordMatch = bcrypt.compareSync(password, user.password);
     if (!passwordMatch) {
-      return res.status(401).send({ message: 'Senha invlida.' });
+      return res.status(401).send({ message: 'Senha inválida.' });
     }
 
-    // --- Atualizar deviceToken se presente ---
+    // --- Sincronizar privilégios de Parceiro / Gestor de Frota ---
+    let isPartner = user.isPartner || user.role === 'PARTNER';
+    if (!isPartner && user.roleId) {
+      const roleName = (user.roleId.name || '').toLowerCase();
+      const roleCode = (user.roleId.code || '').toUpperCase();
+      if (roleCode === 'PARTNER' || roleName.includes('parceiro') || roleName.includes('gestor') || roleName.includes('frota')) {
+        isPartner = true;
+        user.isPartner = true;
+        user.role = 'PARTNER';
+      }
+    }
+
+    let partnerId = user.partnerId || null;
+    if (isPartner && !partnerId) {
+      try {
+        const Partner = mongoose.model('Partner');
+        let partnerDoc = await Partner.findOne({ $or: [{ userId: user._id }, { email: user.email }] });
+        if (!partnerDoc) {
+          partnerDoc = await Partner.create({
+            name: user.name || 'Parceiro',
+            companyName: user.name || 'Empresa Parceira',
+            email: user.email,
+            phone: String(user.phoneNumber || ''),
+            phoneNumber: String(user.phoneNumber || ''),
+            userId: user._id,
+            status: 'ACTIVE',
+            isActive: true,
+          });
+        }
+        partnerId = partnerDoc._id;
+        user.partnerId = partnerDoc._id;
+      } catch (pErr) {
+        console.warn('Erro ao auto-vincular partnerId:', pErr);
+      }
+    }
+
+    // --- Atualizar deviceToken se presente e salvar alterações ---
     if (deviceToken) {
       user.deviceToken = deviceToken;
-      await user.save();
     }
+    await user.save();
 
-    // --- Responder com dados do usurio e token ---
+    // --- Responder com dados do usuário e token ---
     const userObj = {
       _id: user._id,
       email: user.email,
+      role: isPartner ? 'PARTNER' : (user.role || (user.isAdmin ? 'ADMIN' : (user.isSeller ? 'SELLER' : (user.isDeliveryMan ? 'DRIVER' : 'CLIENT')))),
+      roleId: user.roleId || null,
+      isPartner: Boolean(isPartner),
+      partnerId: partnerId,
       photo: user.profileImage || user.photo || null,       // compatibilidade com apps antigas
       profileImage: user.profileImage || user.photo || null, // campo real da BD
-      isAdmin: user.isAdmin,
+      isAdmin: user.isAdmin || user.role === 'ADMIN',
       isApproved: user.isApproved,
       isBanned: user.isBanned,
-      isDeliveryMan: user.isDeliveryMan,
-      isSeller: user.isSeller,
+      isDeliveryMan: user.isDeliveryMan || user.role === 'DRIVER',
+      isSeller: user.isSeller || user.role === 'SELLER',
       isShopper: user.isShopper || false,
       assignedEstablishments: user.assignedEstablishments || [],
       name: user.name,
@@ -1152,23 +1794,43 @@ userRouter.post(
         return res.status(409).send({ message: 'J� existe um email id�ntico registrado' });
       }
 
+      if (req.body.name && (req.body.name.includes('@') || /\d/.test(req.body.name))) {
+        return res.status(400).send({ message: 'O nome não pode conter números ou o caractere @' });
+      }
+
       if (!userExist) {
         if (!req.body.password) {
           return res.status(400).send({ message: 'A palavra-passe � obrigat�ria' });
         }
+        let defaultRoleCode = 'CLIENT';
+        if (req.body.isDeliveryMan) defaultRoleCode = 'DRIVER';
+        else if (req.body.isSeller) defaultRoleCode = 'SELLER';
+        else if (req.body.isPartner) defaultRoleCode = 'PARTNER';
+
+        const roleDoc = await Role.findOne({ code: defaultRoleCode });
+
         const newUser = new User({
           name: req.body.name,
           phoneNumber: req.body.phoneNumber,
           email: req.body.email,
           password: bcrypt.hashSync(req.body.password),
-          isSeller: req.body.isSeller,
-          isDeliveryMan: req.body.isDeliveryMan,
-          isShopper: req.body.isShopper,
+          role: defaultRoleCode,
+          roleId: roleDoc ? roleDoc._id : null,
+          isSeller: Boolean(req.body.isSeller),
+          isDeliveryMan: Boolean(req.body.isDeliveryMan),
+          isShopper: Boolean(req.body.isShopper),
           profileImage: req.body.profileImage || null,
         });
 
 
         if (newUser.isSeller) {
+          const hasMpesa = !!(req.body.phoneNumberAccount || req.body.seller?.phoneNumberAccount);
+          const hasEmola = !!(req.body.alternativePhoneNumberAccount || req.body.seller?.alternativePhoneNumberAccount);
+          const hasVisa = !!(req.body.bankAccount || req.body.seller?.bankAccount);
+          if (!hasMpesa && !hasEmola && !hasVisa) {
+            return res.status(400).send({ message: 'Deve preencher pelo menos uma conta de recebimento (M-Pesa, e-Mola ou Visa)' });
+          }
+
           let provinceId = null;
           const provinceInput = req.body.sellerLocation || req.body.seller?.province;
           if (provinceInput) {
@@ -1187,8 +1849,8 @@ userRouter.post(
             if (mongoose.Types.ObjectId.isValid(tipoEstInput)) {
               tipoEstId = tipoEstInput;
             } else {
-              const EstablishmentType = mongoose.model('EstablishmentType');
-              const foundType = await EstablishmentType.findOne({ name: { $regex: new RegExp(`^${tipoEstInput}$`, 'i') } });
+              const ProviderSubcategory = mongoose.model('ProviderSubcategory');
+              const foundType = await ProviderSubcategory.findOne({ name: { $regex: new RegExp(`^${tipoEstInput}$`, 'i') } });
               if (foundType) tipoEstId = foundType._id;
             }
           }
@@ -1201,6 +1863,7 @@ userRouter.post(
             address: req.body.sellerAddress || req.body.seller?.address,
             phoneNumberAccount: req.body.phoneNumberAccount || req.body.seller?.phoneNumberAccount,
             alternativePhoneNumberAccount: req.body.alternativePhoneNumberAccount || req.body.seller?.alternativePhoneNumberAccount,
+            bankAccount: req.body.bankAccount || req.body.seller?.bankAccount,
             accountType: req.body.accountType || req.body.seller?.accountType,
             accountNumber: req.body.accountNumber || req.body.seller?.accountNumber,
             alternativeAccountType: req.body.alternativeAccountType || req.body.seller?.alternativeAccountType,
@@ -1208,7 +1871,8 @@ userRouter.post(
             workDayAndTime: req.body.workDaysWithTime || req.body.seller?.workDayAndTime,
             latitude: req.body.latitude || req.body.seller?.latitude,
             longitude: req.body.longitude || req.body.seller?.longitude,
-            tipoEstabelecimento: tipoEstId
+            tipoEstabelecimento: tipoEstId,
+            openstore: false
           };
         }
 
@@ -1216,9 +1880,8 @@ userRouter.post(
           const requiredFields = [
             'photo', 'transport_type', 'transport_color',
             'transport_registration', 'vihicle_picture', 'vihicle_picture_front',
-            'vihicle_picture_back', 'vihicle_inspection', 'vihicle_Insurance',
-            'vihicle_logbook', 'license_front', 'license_back',
-            'document_front', 'document_back', 'Proof_of_Address'
+            'vihicle_picture_back', 'vihicle_logbook', 'license_front', 'license_back',
+            'document_front', 'document_back'
           ];
           for (let field of requiredFields) {
             if (!req.body[field]) {
@@ -1283,7 +1946,7 @@ userRouter.post(
         if (user.isSeller) {
           const Provider = mongoose.model('Provider');
           const provider = new Provider({
-            ownerId: user._id,
+            userId: user._id,
             providerType: 'BUSINESS',
             status: 'active',
             name: user.seller.name,
@@ -1303,6 +1966,29 @@ userRouter.post(
             }
           });
           await provider.save();
+
+          // Enviar email de notificação para administradores
+          try {
+            await sendAdminNotificationEmail(
+              'Novo Registo de Fornecedor Pendente',
+              `O fornecedor <b>${user.seller.name}</b> (Representante: ${user.name}, Tel: ${user.phoneNumber}, Email: ${user.email}) registou-se na plataforma e encontra-se no estado pendente para autorização.<br><br>Por favor, aceda ao painel de administração na plataforma web para analisar e autorizar este fornecedor.`
+            );
+          } catch (emailErr) {
+            console.error('Erro ao enviar email de notificação de novo fornecedor:', emailErr.message);
+          }
+
+          // Notificação em tempo real via WebSocket para administradores online
+          const io = req.app.get('io');
+          const usersOnline = req.app.get('users');
+          if (io && usersOnline) {
+            const admins = usersOnline.filter(u => u.isAdmin && u.socketId);
+            admins.forEach(admin => {
+              io.to(admin.socketId).emit('adminNotification', {
+                type: 'seller_approval',
+                message: `Novo registo de fornecedor pendente: ${user.seller.name}`
+              });
+            });
+          }
         }
         return res.send({
           _id: user._id,
@@ -1417,10 +2103,11 @@ userRouter.put('/updateDeviceToken/:id', async (req, res) => {
 // Backend: routes/users.js ou semelhante
 userRouter.patch('/updatePushToken/:id', async (req, res) => {
   const { id } = req.params;
-  const { deviceToken } = req.body;
+  const { deviceToken, pushToken } = req.body;
+  const finalToken = deviceToken || pushToken;
 
   try {
-    const user = await User.findByIdAndUpdate(id, { deviceToken }, { new: true });
+    const user = await User.findByIdAndUpdate(id, { deviceToken: finalToken }, { new: true });
     if (!user) {
       return res.status(404).json({ message: 'Usu�rio n�o encontrado.' });
     }

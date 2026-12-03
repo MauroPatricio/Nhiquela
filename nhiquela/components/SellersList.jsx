@@ -93,45 +93,42 @@ const fetchSellers = async (pageNum = page, isRefresh = false) => {
       style={styles.sellerCard}  
       onPress={() => {
   
-        const {
-          logo,
-          description,
-          openTime,
-          closeTime,
-          isOpen
-        } = item.businessData || {}; 
+        const sellerDetails = item.userId?.seller || item.seller || {};
+        const sellerUserId = item.userId?._id || item.userId || item._id;
 
-        const name = item.name;
-        const address = item.location?.address;
-        const latitude = item.location?.lat;
-        const longitude = item.location?.lng;
-        const rating = item.rating;
-        const numReviews = item.numReviews;
-        const _id = item._id;
+        const name = sellerDetails.name || item.name;
+        const address = sellerDetails.address || item.location?.address;
+        const latitude = sellerDetails.latitude || item.location?.lat;
+        const longitude = sellerDetails.longitude || item.location?.lng;
+        const rating = sellerDetails.rating || item.rating;
+        const numReviews = sellerDetails.numReviews || item.numReviews;
+        const isOpen = sellerDetails.openstore === true || item.openstore === true || item.seller?.openstore === true;
 
         // Navigate to the SellerScreen with the seller's details
         navigation.navigate('SellerScreen', {
-          id: _id, // Pass the ID correctly
+          id: sellerUserId, // Pass the correct User ID
           name,
-          logo,
-          description,
+          logo: sellerDetails.logo || item.logo,
+          description: sellerDetails.description || item.description,
           rating,
           numReviews,
           address,
           latitude,
           longitude,
-          openstore: isOpen
+          openstore: isOpen,
+          tipoEstabelecimento: item.categoryId,
+          province: item.location?.province
         });
       }}
     >
       {/* Seller's Logo */}
-      <Image source={{ uri: item.businessData?.logo || 'https://via.placeholder.com/65' }} style={styles.sellerLogo} />
+      <Image source={{ uri: (item.userId?.seller?.logo || item.seller?.logo || item.logo || 'https://via.placeholder.com/65') }} style={styles.sellerLogo} />
       
       {/* Seller's Information */}
       <View style={styles.sellerInfo}>
-        <Text style={styles.sellerName}>{item.name}</Text>
+        <Text style={styles.sellerName}>{item.userId?.seller?.name || item.seller?.name || item.name}</Text>
         <Text style={styles.sellerDescription}>
-          {truncateDescription(item.businessData?.description)}
+          {truncateDescription(item.userId?.seller?.description || item.seller?.description || item.description)}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
           <Ionicons name="location-outline" size={14} color="#9CA3AF" />
@@ -206,24 +203,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     padding: 16,
-    borderRadius: 16,
-    marginVertical: 8,
-    marginHorizontal: 16,
-    elevation: 3,
-    shadowColor: '#9333EA',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    borderRadius: 24,
+    marginVertical: 10,
+    marginHorizontal: 20,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.05,
+    shadowRadius: 15,
     borderWidth: 1,
-    borderColor: '#F3F4F6',
+    borderColor: '#F1F5F9',
   },
   sellerLogo: {
     width: 65,
     height: 65,
-    borderRadius: 32.5,
+    borderRadius: 16,
     marginRight: 16,
-    borderWidth: 1.5,
-    borderColor: '#9333EA',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
   },
   sellerInfo: {
     flex: 1,

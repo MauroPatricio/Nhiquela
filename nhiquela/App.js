@@ -1,6 +1,6 @@
 import 'react-native-gesture-handler';
 import React, { useEffect, useRef } from 'react';
-import { Platform, View, Text, TouchableOpacity } from 'react-native';
+import { Platform, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { Provider } from 'react-redux';
@@ -13,6 +13,7 @@ import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 
 import { ToastProvider } from 'react-native-toast-notifications'; // ✔️ CORRETO
+import FlashMessage from "react-native-flash-message";
 // ❌ REMOVIDO: import Toast from 'react-native-toast-message';
 
 import { store } from './store';
@@ -32,6 +33,8 @@ import SellerProduct from './components/SellerProduct';
 import Cart from './screens/Cart';
 import PaymentMethod from './screens/PaymentMethod';
 import MpesaScreen from './screens/MpesaScreen';
+import BankTransferScreen from './screens/BankTransferScreen';
+import OrderWaitingScreen from './screens/OrderWaitingScreen';
 import SuccessPayment from './screens/SuccessPayment';
 import FailedPayment from './screens/FailedPayment';
 import MapScreen from './screens/MapScreen';
@@ -45,20 +48,20 @@ import ForgotPassword from './screens/ForgotPassword';
 import EstablishmentList from './components/EstablishmentList3';
 import SellersByEstablishment from './components/SellersByEstablishment';
 import RequestServiceScreen from './screens/RequestService';
+import ImportScreen from './screens/ImportScreen';
 import DeliveryDetailsScreen from './components/DeliveryDetailsScreen';
 import Favorite from './screens/Favorite';
 import DocumentUploadScreen from './screens/DocumentUploadScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
 import TripChatScreen from './screens/TripChatScreen';
+import OrderChat from './screens/OrderChat';
+import PwaMobileShell from './components/PwaMobileShell';
 
 // --- NAVIGATION REF ---
 export const navigationRef = createNavigationContainerRef();
 const Stack = createNativeStackNavigator();
 
-export default function App() {
-  const responseListener = useRef();
-
-  // Handler de notificações
+if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
@@ -67,17 +70,19 @@ export default function App() {
       shouldSetBadge: true,
     }),
   });
+}
 
-
-  Notifications.setNotificationChannelAsync('default', {
-    name: 'default',
-    importance: Notifications.AndroidImportance.HIGH,
-  });
-
+export default function App() {
+  const responseListener = useRef();
 
   // Criar canal Android
   useEffect(() => {
     if (Platform.OS === 'android') {
+      Notifications.setNotificationChannelAsync('default', {
+        name: 'default',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+
       Notifications.setNotificationChannelAsync('order-updates', {
         name: 'Atualizações de Pedido',
         importance: Notifications.AndroidImportance.HIGH,
@@ -85,11 +90,22 @@ export default function App() {
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#FF231F7C',
       });
+
+      // Canal urgente para quando o motorista chega
+      Notifications.setNotificationChannelAsync('driver_alerts_urgent', {
+        name: 'Alertas Urgentes',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'default',
+        vibrationPattern: [0, 500, 200, 500, 200, 500], // Vibração longa
+        lightColor: '#FF231F7C',
+      });
     }
   }, []);
 
   // Listener → abre a página ao clicar na notificação
   useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data;
       if (navigationRef.isReady() && data.orderId) {
@@ -127,6 +143,8 @@ export default function App() {
 
   // Registar token do dispositivo
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     const registerToken = async () => {
       const deviceToken = await registerForPushNotificationsAsync();
       if (deviceToken) {
@@ -138,24 +156,30 @@ export default function App() {
             const userName = userData?.name || "Client";
 
             if (userId) {
-              // Init ZegoCloud Prebuilt Call Service
-              ZegoUIKitPrebuiltCallService.init(
-                zegoConfig.appID,
-                zegoConfig.appSign,
-                userId,
-                userName,
-                (ZIM && ZPNs) ? [ZIM, ZPNs] : [],
-                {
-                  ringtoneConfig: {
-                    incomingCallFileName: 'zego_incoming.mp3',
-                    outgoingCallFileName: 'zego_outgoing.mp3',
-                  },
-                  androidNotificationConfig: {
-                    channelID: "ZegoUIKit",
-                    channelName: "ZegoUIKit",
-                  },
+              // Safely Init ZegoCloud Prebuilt Call Service if available
+              if (typeof ZegoUIKitPrebuiltCallService !== 'undefined' && typeof zegoConfig !== 'undefined') {
+                try {
+                  ZegoUIKitPrebuiltCallService.init(
+                    zegoConfig.appID,
+                    zegoConfig.appSign,
+                    userId,
+                    userName,
+                    (typeof ZIM !== 'undefined' && typeof ZPNs !== 'undefined') ? [ZIM, ZPNs] : [],
+                    {
+                      ringtoneConfig: {
+                        incomingCallFileName: 'zego_incoming.mp3',
+                        outgoingCallFileName: 'zego_outgoing.mp3',
+                      },
+                      androidNotificationConfig: {
+                        channelID: "ZegoUIKit",
+                        channelName: "ZegoUIKit",
+                      },
+                    }
+                  );
+                } catch (e) {
+                  console.log('⚠️ Zego init skipped:', e.message);
                 }
-              );
+              }
 
               await api.post('/notifications/savedevicetoken', {
                 deviceToken,
@@ -188,16 +212,29 @@ export default function App() {
     return false;
   };
 
-  const forceUpdate = appConfig && isVersionObsolete(currentVersion, appConfig.minAppVersionClient);
+  const forceUpdate =
+    Platform.OS !== 'web' &&
+    appConfig &&
+    isVersionObsolete(currentVersion, appConfig.minAppVersionClient);
   const inMaintenance = appConfig && appConfig.isMaintenanceModeClient;
 
-  // Wait for first launch check
-  if (isFirstLaunch === null) return null;
+  // Render a proper Loading ActivityIndicator instead of a white blank screen (return null)
+  if (configLoading || isFirstLaunch === null) {
+    return (
+      <PwaMobileShell appName="Nhiquela" subtitle="Adicione ao Ecrã Inicial do seu iPhone para usar como aplicativo">
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' }}>
+          <StatusBar style="dark" />
+          <ActivityIndicator size="large" color="#6f42c1" />
+        </View>
+      </PwaMobileShell>
+    );
+  }
 
   // Ecrã de bloqueio
   if (!configLoading && (forceUpdate || inMaintenance)) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#fff' }}>
+      <PwaMobileShell appName="Nhiquela" subtitle="Adicione ao Ecrã Inicial do seu iPhone para usar como aplicativo">
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#fff' }}>
         <StatusBar style="dark" />
         <View style={{ width: 100, height: 100, borderRadius: 50, backgroundColor: forceUpdate ? '#E3F2FD' : '#FFF3E0', justifyContent: 'center', alignItems: 'center', marginBottom: 20 }}>
            <Text style={{ fontSize: 40 }}>{forceUpdate ? '🚀' : '🔧'}</Text>
@@ -219,12 +256,14 @@ export default function App() {
             </View>
           </View>
         )}
-      </View>
+        </View>
+      </PwaMobileShell>
     );
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <PwaMobileShell appName="Nhiquela" subtitle="Adicione ao Ecrã Inicial do seu iPhone para usar como aplicativo">
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <ToastProvider
         placement="top"
         duration={4000}
@@ -286,7 +325,10 @@ export default function App() {
             <NavigationContainer 
                 ref={navigationRef}
                 linking={{
-                  prefixes: ['nhiquela://'],
+                  prefixes: [
+                    'nhiquela://',
+                    ...(Platform.OS === 'web' && typeof window !== 'undefined' ? [window.location.origin] : []),
+                  ],
                   config: {
                     screens: {
                       OrderDetailsScreen: 'order/:orderId',
@@ -310,6 +352,8 @@ export default function App() {
                 <Stack.Screen name="Cart" component={Cart} />
                 <Stack.Screen name="MpesaScreen" component={MpesaScreen} />
                 <Stack.Screen name="ProductListByCategory" component={ProductListByCategory} />
+                <Stack.Screen name="BankTransferScreen" component={BankTransferScreen} />
+                <Stack.Screen name="OrderWaitingScreen" component={OrderWaitingScreen} />
                 <Stack.Screen name="SuccessPayment" component={SuccessPayment} />
                 <Stack.Screen name="FailedPayment" component={FailedPayment} />
                 <Stack.Screen name="MapScreen" component={MapScreen} />
@@ -328,6 +372,12 @@ export default function App() {
                   component={TripChatScreen}
                   options={{ headerShown: true, title: 'Chat da Viagem', headerBackTitle: 'Voltar' }}
                 />
+                <Stack.Screen
+                  name="OrderChat"
+                  component={OrderChat}
+                  options={{ headerShown: false }}
+                />
+                <Stack.Screen name="ImportScreen" component={ImportScreen} />
               </Stack.Navigator>
             </NavigationContainer>
 
@@ -335,15 +385,16 @@ export default function App() {
         </Provider>
 
       </ToastProvider>
-    </GestureHandlerRootView>
+      <FlashMessage position="top" />
+      </GestureHandlerRootView>
+    </PwaMobileShell>
   );
 }
 
 // Push Notifications
 
 async function registerForPushNotificationsAsync() {
-  if (!Device.isDevice) {
-    alert('Push notifications só funcionam em dispositivos físicos!');
+  if (Platform.OS === 'web' || !Device.isDevice) {
     return null;
   }
 
