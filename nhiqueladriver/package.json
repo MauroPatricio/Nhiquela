@@ -3,6 +3,9 @@
   "version": "0.0.1",
   "private": true,
   "main": "expo/AppEntry.js",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "android": "cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo run:android",
     "ios": "cross-env NODE_OPTIONS=\"--require ./polyfill.js\" expo run:ios",
@@ -26,7 +29,7 @@
     "@sayem314/react-native-keep-awake": "^1.4.0",
     "axios": "^1.12.2",
     "cross-env": "^10.1.0",
-    "expo": "~54.0.36",
+    "expo": "~54.0.35",
     "expo-av": "~16.0.8",
     "expo-build-properties": "~1.0.10",
     "expo-constants": "~18.0.10",
@@ -44,7 +47,7 @@
     "leaflet": "^1.9.4",
     "react": "19.1.0",
     "react-delegate-component": "^1.0.0",
-    "react-dom": "^19.1.0",
+    "react-dom": "19.1.0",
     "react-leaflet": "^5.0.0",
     "react-native": "0.81.5",
     "react-native-encrypted-storage": "^4.0.3",
@@ -66,13 +69,15 @@
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",
+    "@babel/plugin-transform-class-properties": "^7.29.7",
+    "@babel/plugin-transform-private-methods": "^7.29.7",
+    "@babel/plugin-transform-private-property-in-object": "^7.29.7",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
     "@react-native-community/cli": "20.0.0",
     "@react-native-community/cli-platform-android": "20.0.0",
     "@react-native-community/cli-platform-ios": "20.0.0",
     "@react-native/babel-preset": "0.81.4",
-    "@react-native/eslint-config": "0.81.4",
     "@react-native/metro-config": "0.81.4",
     "@react-native/typescript-config": "0.81.4",
     "@testing-library/jest-native": "^5.4.3",
@@ -80,26 +85,13 @@
     "@types/axios": "^0.14.4",
     "@types/jest": "^29.5.13",
     "@types/react": "~19.1.10",
-    "@types/react-native": "^0.73.0",
-    "@types/react-test-renderer": "^19.1.0",
-    "babel-jest": "^30.4.1",
     "babel-plugin-transform-remove-console": "^6.9.4",
     "babel-preset-expo": "~54.0.0",
-    "eslint": "^8.57.1",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.6",
-    "eslint-plugin-react": "^7.37.5",
-    "husky": "^9.1.7",
     "jest": "^29.7.0",
     "jest-expo": "~54.0.17",
     "jest-mock": "^29.7.0",
-    "lint-staged": "^17.0.8",
     "prettier": "^3.4.2",
-    "react-test-renderer": "^19.2.7",
-    "typescript": "^5.8.3"
-  },
-  "engines": {
-    "node": ">=20"
+    "typescript": "~5.9.2"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
