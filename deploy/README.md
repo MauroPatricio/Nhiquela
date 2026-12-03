@@ -8,7 +8,7 @@ Esta pasta contém os ficheiros prontos para colocar em produção o **Backend**
 - `nginx/nhiquela-api.conf` — Reverse proxy para a API Node.js (`api.nhiquelaservicos.com` → `127.0.0.1:5000`, com suporte a WebSockets/Socket.IO e uploads até `50M`).
 - `nginx/nhiquela-web.conf` — Servidor estático SPA para o portal e marketplace (`nhiquelaservicos.com` e `www.nhiquelaservicos.com` → `nhiquelaweb/dist`).
 - `nginx/nhiquela-pwas.conf` — Servidor estático para as 3 PWAs:
-  - `app.nhiquelaservicos.com` → `nhiquela/dist` (Cliente)
+  - `cliente.nhiquelaservicos.com` → `nhiquela/dist` (Cliente)
   - `fornecedor.nhiquelaservicos.com` → `nhiquelaseller/dist` (Fornecedor)
   - `motorista.nhiquelaservicos.com` → `nhiqueladriver/dist` (Motorista)
 - `deploy.sh` — Script automatizado de atualização, build, validação dos artefactos PWA (`manifest.json`, `sw.js`, `leaflet.css`) e reload do Nginx.
@@ -40,7 +40,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx \
   -d nhiquelaservicos.com -d www.nhiquelaservicos.com \
   -d api.nhiquelaservicos.com \
-  -d app.nhiquelaservicos.com \
+  -d cliente.nhiquelaservicos.com \
   -d fornecedor.nhiquelaservicos.com \
   -d motorista.nhiquelaservicos.com
 ```
