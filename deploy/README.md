@@ -17,16 +17,16 @@ Esta pasta contém os ficheiros prontos para colocar em produção o **Backend**
 
 ## Configuração Inicial no Servidor Linux
 
-Assumindo o projeto clonado em `/var/www/nhiquela`:
+Assumindo o projeto clonado em `/var/www/Nhiquela`:
 
 ### 1. Configurar variáveis de produção do Backend
-Garanta que existe `/var/www/nhiquela/backend/.env.production` com `MONGODB_URI`, `JWT_SECRET`, `PORT=5000`, `REDIS_URL` (opcional) e credenciais **M-Pesa / e-Mola**.
+Garanta que existe `/var/www/Nhiquela/backend/.env.production` com `MONGODB_URI`, `JWT_SECRET`, `PORT=5000`, `REDIS_URL` (opcional) e credenciais **M-Pesa / e-Mola**.
 
 ### 2. Instalar configurações do Nginx
 ```bash
-sudo cp /var/www/nhiquela/deploy/nginx/nhiquela-api.conf /etc/nginx/sites-available/
-sudo cp /var/www/nhiquela/deploy/nginx/nhiquela-web.conf /etc/nginx/sites-available/
-sudo cp /var/www/nhiquela/deploy/nginx/nhiquela-pwas.conf /etc/nginx/sites-available/
+sudo cp /var/www/Nhiquela/deploy/nginx/nhiquela-api.conf /etc/nginx/sites-available/
+sudo cp /var/www/Nhiquela/deploy/nginx/nhiquela-web.conf /etc/nginx/sites-available/
+sudo cp /var/www/Nhiquela/deploy/nginx/nhiquela-pwas.conf /etc/nginx/sites-available/
 
 sudo ln -sf /etc/nginx/sites-available/nhiquela-api.conf /etc/nginx/sites-enabled/
 sudo ln -sf /etc/nginx/sites-available/nhiquela-web.conf /etc/nginx/sites-enabled/
@@ -47,7 +47,7 @@ sudo certbot --nginx \
 
 ### 4. Dar permissão de execução ao script de deploy
 ```bash
-chmod +x /var/www/nhiquela/deploy/deploy.sh
+chmod +x /var/www/Nhiquela/deploy/deploy.sh
 ```
 
 ---
@@ -56,17 +56,17 @@ chmod +x /var/www/nhiquela/deploy/deploy.sh
 
 ```bash
 # Deploy completo (git pull + backend + web + 3 PWAs + reload Nginx)
-/var/www/nhiquela/deploy/deploy.sh
+/var/www/Nhiquela/deploy/deploy.sh
 
 # Apenas Backend
-/var/www/nhiquela/deploy/deploy.sh --backend
+/var/www/Nhiquela/deploy/deploy.sh --backend
 
 # Apenas Web (Landing Page / Marketplace / Admin)
-/var/www/nhiquela/deploy/deploy.sh --web
+/var/www/Nhiquela/deploy/deploy.sh --web
 
 # Apenas as 3 PWAs
-/var/www/nhiquela/deploy/deploy.sh --pwas
+/var/www/Nhiquela/deploy/deploy.sh --pwas
 
 # Sem git pull (ex.: testar build local no servidor)
-/var/www/nhiquela/deploy/deploy.sh --skip-git
+/var/www/Nhiquela/deploy/deploy.sh --skip-git
 ```

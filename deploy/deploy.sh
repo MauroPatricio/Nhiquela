@@ -5,7 +5,7 @@ set -euo pipefail
 # Nhiquela Ecosystem — Script de Deploy para Producao (Linux / Ubuntu / Debian)
 # ==============================================================================
 # Variaveis opcionais de ambiente:
-#   APP_DIR=/var/www/nhiquela
+#   APP_DIR=/var/www/Nhiquela
 #   BRANCH=main
 #   PM2_APP=nhiquela-backend
 #   VITE_API_URL=https://api.nhiquelaservicos.com
@@ -161,7 +161,7 @@ deploy_pwas() {
     log "Build PWA [$app] (API: $API_BASE_URL)..."
     cd "$dir"
 
-    npm install
+    npm install --legacy-peer-deps --no-audit --no-fund
     NODE_ENV=production EXPO_PUBLIC_API_URL="$API_BASE_URL" npm run build:web
     verify_pwa_dist "$dir"
     log "PWA [$app] pronto e validado em $dir/dist"
