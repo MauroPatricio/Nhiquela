@@ -38,6 +38,23 @@ export const getStoreLogoUrl = (seller) => {
   return `${SOCKET_URL}${formattedPath}`;
 };
 
+const CATEGORY_ICON_MAP = {
+  grain: '🌾',
+  corn: '🌽',
+  rice: '🍚',
+  beans: '🫘',
+  sorghum: '🌾',
+  millet: '🌾',
+  peanut: '🥜',
+  wheat: '🌾',
+  soy: '🌱',
+  sesame: '🌿',
+  flour: '🥣',
+  other: '🛒',
+};
+
+const resolveCategoryIcon = (icon) => CATEGORY_ICON_MAP[String(icon || '').toLowerCase()] || icon || '📦';
+
 export const isStoreOpen = (seller) => {
   if (!seller) return false;
 
@@ -45,13 +62,16 @@ export const isStoreOpen = (seller) => {
     return Boolean(seller.isSellerOpen);
   }
 
-  const sellerData = typeof seller === 'object' ? (seller.seller || seller) : {};
+  const sellerData = typeof seller === 'object'
+    ? (seller.userId?.seller || seller.seller || seller.businessData || seller)
+    : {};
 
   const statusStr = sellerData.storeStatus || seller.storeStatus;
   if (statusStr && statusStr !== 'OPEN') return false;
 
   if (sellerData.status === 'Fechado' || seller.status === 'Fechado') return false;
 
+  if (sellerData.isOpen !== undefined) return Boolean(sellerData.isOpen);
   if (sellerData.openstore !== undefined) return Boolean(sellerData.openstore);
   if (seller.openstore !== undefined) return Boolean(seller.openstore);
 
@@ -220,7 +240,7 @@ export default function HomeScreen() {
 
         const [catRes, prodRes, sellersRes] = await Promise.all([
           api.get('/categories').catch(() => ({ data: [] })),
-          api.get('/products').catch(() => ({ data: [] })),
+          api.get('/products', { params: { pageSize: 100 } }).catch(() => ({ data: [] })),
           api.get('/providers').catch(() => api.get('/users/sellers')).catch(() => ({ data: [] }))
         ]);
 
@@ -229,7 +249,7 @@ export default function HomeScreen() {
         setCategories(cats.map(c => ({
           name: c.name || c.nome || 'Categoria',
           count: c.productCount || c.count || 0,
-          icon: c.icon || '📦',
+          icon: resolveCategoryIcon(c.icon),
           _id: c._id
         })));
 
@@ -286,33 +306,66 @@ export default function HomeScreen() {
     return [...featuredProducts].sort((a, b) => (b.numReviews || 0) - (a.numReviews || 0)).slice(0, 8);
   }, [featuredProducts]);
 
+  const currentSellerId = useSelector((state) => state.basket?.currentSellerId);
+
   const handleAddToCart = (product, e) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
     }
 
-    if (!isStoreOpen(product.seller)) {
+    if (!(isStoreOpen(product) || isStoreOpen(product.seller))) {
       toast.warning('Esta loja encontra-se de momento fechada para novos pedidos.', {
         position: "top-right",
         autoClose: 3000,
       });
-      return;
+      return false;
+    }
+
+    const defaultPkg = Array.isArray(product.packagingOptions) && product.packagingOptions.length > 0
+      ? (product.packagingOptions.find(p => p.isDefault) || product.packagingOptions[0])
+      : null;
+    const stockAvailable = defaultPkg && typeof defaultPkg.stock === 'number'
+      ? defaultPkg.stock
+      : product.countInStock;
+    if (stockAvailable !== undefined && stockAvailable <= 0) {
+      toast.error('Produto esgotado de momento.');
+      return false;
     }
 
     const sellerObj = typeof product.seller === 'object' && product.seller !== null
       ? product.seller
       : { _id: product.seller || 'seller_default', name: product.vendor || 'Nhiquela Partner' };
 
+    if (currentSellerId && String(currentSellerId) !== String(sellerObj._id)) {
+      toast.warning('Só pode adicionar produtos do mesmo fornecedor no carrinho.');
+      return false;
+    }
+
+    const unitPrice = defaultPkg ? Number(defaultPkg.price) : Number(product.price || 0);
+    const qty = Math.max(0.1, Number(product.minOrderQuantity || 1));
+
     const formattedItem = {
       _id: product._id,
-      name: product.nome || product.name,
-      price: Number(product.price || 0),
-      image: product.image || (product.images && product.images.length > 0 ? product.images[0] : 'https://via.placeholder.com/150?text=Sem+Imagem'),
+      name: defaultPkg ? `${product.nome || product.name} (${defaultPkg.name})` : (product.nome || product.name),
+      price: unitPrice,
+      quantity: qty,
+      image: getProductImageUrl(product),
       seller: sellerObj,
       onSale: Boolean(product.onSale),
       discount: Number(product.discount || 0),
-      priceFromSeller: Number(product.priceFromSeller || product.price || 0),
+      priceFromSeller: Number(product.priceFromSeller || unitPrice),
+      unit: defaultPkg?.unit || product.unit || 'kg',
+      isAgricultural: Boolean(product.isAgricultural || defaultPkg),
+      minOrderQuantity: product.minOrderQuantity || 1,
+      allowDecimalQuantity: Boolean(product.allowDecimalQuantity),
+      countInStock: stockAvailable,
+      packagingOption: defaultPkg ? {
+        name: defaultPkg.name,
+        unit: defaultPkg.unit || product.unit || 'kg',
+        weightKg: defaultPkg.weightKg,
+        price: defaultPkg.price
+      } : null
     };
 
     dispatch(addToBasket(formattedItem));
@@ -320,22 +373,30 @@ export default function HomeScreen() {
       position: "top-right",
       autoClose: 2000,
     });
+    return true;
   };
 
   const handleBuyNow = (product, e) => {
-    handleAddToCart(product, e);
-    navigate('/shop/cart');
+    if (handleAddToCart(product, e)) {
+      navigate('/shop/cart');
+    }
   };
 
   const handleReorderAll = (order) => {
     if (!order.orderItems || !order.orderItems.length) return;
     order.orderItems.forEach(item => {
+      const sellerObj = typeof item.seller === 'object' && item.seller !== null
+        ? item.seller
+        : { _id: item.seller || order.seller?._id || order.seller || 'seller_default', name: 'Fornecedor' };
       dispatch(addToBasket({
         _id: item.product || item._id,
         name: item.name,
-        price: item.price,
+        price: Number(item.price || 0),
+        quantity: Number(item.quantity || item.qty || 1),
         image: item.image,
-        seller: item.seller || { name: 'Fornecedor' }
+        unit: item.unit,
+        packagingOption: item.packagingOption,
+        seller: sellerObj
       }));
     });
     toast.success('Itens do pedido adicionados ao carrinho!');
@@ -624,7 +685,7 @@ export default function HomeScreen() {
           ) : (
             <div className="row g-4">
               {filteredProducts.map((product) => {
-                const sellerOpen = isStoreOpen(product.seller);
+                const sellerOpen = isStoreOpen(product) || isStoreOpen(product.seller);
 
                 return (
                   <div key={product._id} className="col-12 col-sm-6 col-md-4 col-lg-3">
@@ -661,10 +722,16 @@ export default function HomeScreen() {
 
                         <h6 className="fw-bold text-black mb-2 text-truncate">{product.nome || product.name}</h6>
 
-                        <div className="d-flex align-items-baseline gap-2 mb-2">
+                        <div className="d-flex align-items-baseline justify-content-between gap-2 mb-2">
                           <span className="fw-black text-black fs-5">
                             {product.price?.toLocaleString('pt-PT')} MT
+                            {product.unit && !product.packagingOptions?.length ? <small className="text-muted fw-normal fs-6">/{product.unit}</small> : null}
                           </span>
+                          {product.packagingOptions?.length > 0 && (
+                            <span className="badge bg-success-subtle text-success border border-success-subtle rounded-pill small px-2">
+                              🌾 {product.packagingOptions.length} opç.
+                            </span>
+                          )}
                         </div>
 
                         <div className="d-flex align-items-center gap-3 text-muted small fw-bold mb-3">

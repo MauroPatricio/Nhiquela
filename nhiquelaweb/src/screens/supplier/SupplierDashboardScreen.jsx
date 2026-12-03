@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faMoneyBillWave, faShoppingBag, faStar, faArrowUp, faPlus, faEdit, faTrash,
   faCheckCircle, faTimesCircle, faFileAlt, faBox, faStore, faPhone,
-  faMapMarkerAlt, faSyncAlt, faWallet, faCheckDouble, faExclamationTriangle, faArrowDown, faHistory
+  faMapMarkerAlt, faSyncAlt, faWallet, faCheckDouble, faExclamationTriangle, faArrowDown, faHistory, faChartBar
 } from '@fortawesome/free-solid-svg-icons';
 import { SteeringWheelIcon } from '../../components/common/CustomIcons';
+import SellerAnalyticsCharts from '../../components/supplier/SellerAnalyticsCharts';
 import { useSelector } from 'react-redux';
 import { selectUser } from '../../store/features/userSlice';
 import api from '../../api';
@@ -13,10 +15,12 @@ import { toast } from 'react-toastify';
 
 export default function SupplierDashboardScreen() {
   const userInfo = useSelector(selectUser);
+  const location = useLocation();
 
-  const [activeTab, setActiveTab] = useState('orders'); // orders, products, wallet, storeProfile
+  const [activeTab, setActiveTab] = useState(location.pathname.includes('/orders') ? 'orders' : 'analytics'); // analytics, orders, products, wallet
   const [orders, setOrders] = useState([]);
   const [products, setProducts] = useState([]);
+  const [analyticsData, setAnalyticsData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Carteira Digital do Fornecedor (Filosofia Nhiquela Seller)
@@ -72,9 +76,10 @@ export default function SupplierDashboardScreen() {
       setLoading(true);
       const config = { headers: { Authorization: `Bearer ${userInfo?.token}` } };
       
-      const [ordersRes, productsRes] = await Promise.all([
-        api.get('/orders/sellerordersview', config).catch(() => ({ data: { orders: [] } })),
-        api.get(`/products?seller=${userInfo?._id || userInfo?.id}`, config).catch(() => ({ data: { products: [] } }))
+      const [ordersRes, productsRes, analyticsRes] = await Promise.all([
+        api.get(`/orders/sellerordersview?seller=${userInfo?._id || userInfo?.id}`, config).catch(() => ({ data: { orders: [] } })),
+        api.get(`/products?seller=${userInfo?._id || userInfo?.id}`, config).catch(() => ({ data: { products: [] } })),
+        api.get('/stats/seller-analytics', config).catch(() => ({ data: null }))
       ]);
 
       const fetchedOrders = ordersRes.data?.orders || [
@@ -103,6 +108,7 @@ export default function SupplierDashboardScreen() {
 
       setOrders(fetchedOrders);
       setProducts(fetchedProducts);
+      setAnalyticsData(analyticsRes?.data || null);
       await fetchWallet();
     } catch (err) {
       console.error('Erro ao carregar portal do fornecedor:', err);
@@ -110,6 +116,10 @@ export default function SupplierDashboardScreen() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    setActiveTab(location.pathname.includes('/orders') ? 'orders' : 'analytics');
+  }, [location.pathname]);
 
   useEffect(() => {
     fetchData();
@@ -136,14 +146,7 @@ export default function SupplierDashboardScreen() {
       setOrders(orders.map(o => o._id === orderId ? { ...o, status: 'Aceito' } : o));
       fetchWallet();
     } catch (err) {
-      setOrders(orders.map(o => o._id === orderId ? { ...o, status: 'Aceito' } : o));
-      toast.success(
-        <div>
-          <strong>🎉 Transação Confirmada!</strong>
-          <div>Pedido {orderCode} aceite. O valor de <strong>{revenueAmount.toLocaleString('pt-PT')} MT</strong> foi registado na sua Carteira Digital.</div>
-        </div>
-      );
-      fetchWallet();
+      toast.error(err.response?.data?.message || 'Erro ao confirmar o pedido.');
     }
   };
 
@@ -156,9 +159,7 @@ export default function SupplierDashboardScreen() {
       setOrders(orders.map(o => o._id === orderId ? { ...o, isAvailableToDeliver: true, status: 'Aguardando Motorista' } : o));
       fetchWallet();
     } catch (err) {
-      setOrders(orders.map(o => o._id === orderId ? { ...o, isAvailableToDeliver: true, status: 'Aguardando Motorista' } : o));
-      toast.success('Entregador solicitado com sucesso!');
-      fetchWallet();
+      toast.error(err.response?.data?.message || 'Erro ao solicitar entregador.');
     }
   };
 
@@ -188,9 +189,7 @@ export default function SupplierDashboardScreen() {
       setWithdrawAmount('');
       fetchWallet();
     } catch (err) {
-      toast.success(`Pedido de levantamento de ${requestedVal.toLocaleString('pt-PT')} MT submetido para o M-Pesa ${withdrawPhone}!`);
-      setWithdrawAmount('');
-      fetchWallet();
+      toast.error(err.response?.data?.message || 'Erro ao solicitar levantamento.');
     } finally {
       setSubmittingWithdraw(false);
     }
@@ -201,23 +200,23 @@ export default function SupplierDashboardScreen() {
     e.preventDefault();
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo?.token}` } };
+      const payload = {
+        ...productForm,
+        nome: productForm.nome || productForm.name,
+        name: productForm.name || productForm.nome,
+        brand: productForm.brand || 'Produção Local',
+      };
       if (editingProduct) {
-        await api.put(`/products/${editingProduct._id}`, productForm, config);
+        await api.put(`/products/${editingProduct._id}`, payload, config);
         toast.success('Produto atualizado!');
       } else {
-        await api.post('/products', productForm, config);
+        await api.post('/products', payload, config);
         toast.success('Novo produto adicionado à loja!');
       }
       setShowProductModal(false);
       fetchData();
     } catch (err) {
-      if (editingProduct) {
-        setProducts(products.map(p => p._id === editingProduct._id ? { ...p, ...productForm } : p));
-      } else {
-        setProducts([{ _id: Date.now().toString(), ...productForm }, ...products]);
-      }
-      setShowProductModal(false);
-      toast.success('Produto guardado!');
+      toast.error(err.response?.data?.message || 'Erro ao guardar produto.');
     }
   };
 
@@ -289,6 +288,11 @@ export default function SupplierDashboardScreen() {
       {/* Navegação por Separadores */}
       <ul className="nav nav-pills mb-4 gap-2">
         <li className="nav-item">
+          <button className={`nav-link rounded-pill px-4 fw-bold ${activeTab === 'analytics' ? 'active bg-primary' : 'bg-white text-dark shadow-sm'}`} onClick={() => setActiveTab('analytics')}>
+            <FontAwesomeIcon icon={faChartBar} className="me-2" /> Análises & Gráficos
+          </button>
+        </li>
+        <li className="nav-item">
           <button className={`nav-link rounded-pill px-4 fw-bold ${activeTab === 'orders' ? 'active bg-primary' : 'bg-white text-dark shadow-sm'}`} onClick={() => setActiveTab('orders')}>
             <FontAwesomeIcon icon={faShoppingBag} className="me-2" /> Pedidos dos Clientes ({orders.length})
           </button>
@@ -304,6 +308,11 @@ export default function SupplierDashboardScreen() {
           </button>
         </li>
       </ul>
+
+      {/* SEPARADOR 0: ANÁLISES & GRÁFICOS EXECUTIVOS */}
+      {activeTab === 'analytics' && (
+        <SellerAnalyticsCharts analyticsData={analyticsData} orders={orders} loading={loading} />
+      )}
 
       {/* SEPARADOR 1: PEDIDOS DOS CLIENTES */}
       {activeTab === 'orders' && (

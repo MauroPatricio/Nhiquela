@@ -11,9 +11,9 @@ import {
   ActivityIndicator,
   Share,
   Linking,
-  Clipboard,
   Platform
 } from 'react-native';
+import { appendFileToFormData, copyToClipboard, showAlert } from '../utils/webCompat';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -35,7 +35,7 @@ const { width, height } = Dimensions.get('window');
 const OrderDetailsScreen = () => {
   const route = useRoute();
   const params = route.params || {};
-  const item = params.item;
+  const item = params.item || params.order;
   const deliveryman = params.deliveryman;
   
   const [currentOrder, setCurrentOrder] = useState(item);
@@ -93,7 +93,7 @@ const OrderDetailsScreen = () => {
         const asset = result.assets[0];
         
         const formData = new FormData();
-        formData.append('file', {
+        await appendFileToFormData(formData, 'file', {
           uri: asset.uri,
           name: asset.fileName || 'proof.jpg',
           type: asset.type || asset.mimeType || 'image/jpeg',
@@ -249,7 +249,7 @@ const OrderDetailsScreen = () => {
           setCurrentOrder(updatedOrder);
           toast.show(`Estado atualizado: ${updatedOrder.status}`, { type: 'info', placement: 'top', duration: 4000 });
           
-          if (updatedOrder.stepStatus === 4 && currentOrder?.stepStatus !== 4) {
+          if (Platform.OS !== 'web' && updatedOrder.stepStatus === 4 && currentOrder?.stepStatus !== 4) {
              Notifications.scheduleNotificationAsync({
                content: {
                  title: "Pedido Aceite!",
@@ -258,7 +258,7 @@ const OrderDetailsScreen = () => {
                },
                trigger: null,
              });
-          } else if (updatedOrder.stepStatus === 6 && currentOrder?.stepStatus !== 6) {
+          } else if (Platform.OS !== 'web' && updatedOrder.stepStatus === 6 && currentOrder?.stepStatus !== 6) {
              Notifications.scheduleNotificationAsync({
                content: {
                  title: "Motorista Chegou!",
@@ -936,7 +936,7 @@ const OrderDetailsScreen = () => {
                 <View>
                   <Text style={{ fontSize: 11, color: '#94A3B8', textTransform: 'uppercase', fontWeight: '600' }}>Telemóvel</Text>
                   <Text style={{ fontSize: 14, color: '#334155', fontWeight: '600', marginTop: 1 }}>
-                    {currentOrder.deliveryAddress?.phone || currentOrder.user?.phoneNumber || userData?.phoneNumber || 'Não informado'}
+                    {currentOrder.deliveryAddress?.phoneNumber || currentOrder.deliveryAddress?.phone || currentOrder.user?.phoneNumber || userData?.phoneNumber || 'Não informado'}
                   </Text>
                 </View>
               </View>
@@ -1243,8 +1243,15 @@ const OrderDetailsScreen = () => {
                   <Image source={{ uri: prod.image }} style={styles.productImage} />
                   <View style={styles.productDetails}>
                     <Text style={styles.productName}>{prod.name || prod.nome || 'Produto'}</Text>
+                    {prod.packagingOption && prod.packagingOption.name ? (
+                      <Text style={{ fontSize: 12, color: '#059669', fontWeight: '600', marginTop: 2 }}>
+                        🌾 {prod.packagingOption.name}
+                      </Text>
+                    ) : null}
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                      <Text style={styles.productQty}>Qtd: {prod.quantity}</Text>
+                      <Text style={styles.productQty}>
+                        Qtd: {prod.quantity} {prod.unit && !prod.packagingOption ? prod.unit : ''}
+                      </Text>
                       <Text style={{ fontSize: 14, color: '#1E293B', fontWeight: '700' }}>
                         {((prod.price || 0) * (prod.quantity || 1)).toFixed(2)} MT
                       </Text>
@@ -1298,7 +1305,7 @@ const OrderDetailsScreen = () => {
                           borderRadius: 6
                         }}
                         onPress={() => {
-                          Clipboard.setString(String(item.key));
+                          copyToClipboard(String(item.key));
                           if (toast) {
                             toast.show('✨ Chave/Senha copiada com sucesso!', {
                               type: 'success',
@@ -1325,7 +1332,7 @@ const OrderDetailsScreen = () => {
                               }
                             });
                           } else {
-                            Alert.alert('✨ Copiado!', 'Chave copiada com sucesso para a área de transferência.');
+                            showAlert('✨ Copiado!', 'Chave copiada com sucesso para a área de transferência.');
                           }
                         }}
                       >

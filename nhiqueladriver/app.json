@@ -5,7 +5,8 @@
     "scheme": "nhiqueladriver",
     "platforms": [
       "ios",
-      "android"
+      "android",
+      "web"
     ],
     "version": "1.0.0",
     "orientation": "portrait",
@@ -64,6 +65,19 @@
         "NSUserTrackingUsageDescription": "O Nhiquela Driver usa notificações para atualizações de pedidos e entregas.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Precisamos da sua localização em segundo plano para que os clientes saibam onde está."
       }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Nhiquela Driver",
+      "shortName": "Nhiquela Driver",
+      "description": "Aplicativo do motorista e entregador Nhiquela.",
+      "themeColor": "#7F00FF",
+      "backgroundColor": "#ffffff",
+      "display": "standalone",
+      "orientation": "portrait",
+      "startUrl": "/",
+      "favicon": "./assets/nhiquela2-square.png"
     },
     "plugins": [
       [

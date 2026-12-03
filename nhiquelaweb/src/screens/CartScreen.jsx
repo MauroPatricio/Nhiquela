@@ -10,7 +10,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import {
   selectBasketItems, selectBasketTotal,
-  removeFromBasket, clearBasket, addToBasket
+  removeFromBasket, clearBasket, updateItemQuantity
 } from '../store/features/basketSlice';
 import { selectUser } from '../store/features/userSlice';
 
@@ -46,26 +46,28 @@ export default function CartScreen() {
     return cartItems.reduce((acc, item) => acc + Number(item.price || 0) * (item.quantity || 1), 0);
   }, [cartItems]);
 
-  // 200 MT por loja parceira no carrinho
-  const deliveryFee = useMemo(() => {
-    if (cartItems.length === 0) return 0;
-    return groupedByStore.length * 200;
-  }, [groupedByStore, cartItems]);
-
+  // Taxa de entrega é calculada dinamicamente no checkout conforme distância e peso
+  const deliveryFee = 0;
   const grandTotal = subtotal + deliveryFee;
 
   const handleIncrement = (item) => {
-    dispatch(addToBasket({ ...item, quantity: 1 }));
+    const step = item.allowDecimalQuantity && !item.packagingOption ? 0.5 : 1;
+    const nextQty = Math.round((Number(item.quantity || 1) + step) * 100) / 100;
+    if (typeof item.countInStock === 'number' && nextQty > item.countInStock) {
+      toast.warning(`Stock máximo disponível: ${item.countInStock}`);
+      return;
+    }
+    dispatch(updateItemQuantity({ cartKey: item.cartKey, _id: item._id, packagingOption: item.packagingOption, quantity: nextQty }));
   };
 
   const handleDecrement = (item) => {
-    if ((item.quantity || 1) <= 1) {
+    const step = item.allowDecimalQuantity && !item.packagingOption ? 0.5 : 1;
+    const minQty = Math.max(step, Number(item.minOrderQuantity || 1));
+    const nextQty = Math.round((Number(item.quantity || 1) - step) * 100) / 100;
+    if (nextQty < minQty) {
       dispatch(removeFromBasket(item));
     } else {
-      dispatch(removeFromBasket(item));
-      for (let i = 0; i < item.quantity - 1; i++) {
-        dispatch(addToBasket({ ...item, quantity: 1 }));
-      }
+      dispatch(updateItemQuantity({ cartKey: item.cartKey, _id: item._id, packagingOption: item.packagingOption, quantity: nextQty }));
     }
   };
 
@@ -141,7 +143,7 @@ export default function CartScreen() {
               {/* Lista de Itens da Loja */}
               <div className="p-3">
                 {group.items.map((item, idx) => (
-                  <div key={item._id || idx} className="d-flex flex-column flex-sm-row align-items-center gap-3 py-3 border-bottom last-border-0">
+                  <div key={item.cartKey || `${item._id}-${idx}`} className="d-flex flex-column flex-sm-row align-items-center gap-3 py-3 border-bottom last-border-0">
                     <img 
                       src={item.image || 'https://via.placeholder.com/80'} 
                       alt={item.name} 
@@ -151,8 +153,16 @@ export default function CartScreen() {
                     
                     <div className="flex-grow-1 text-center text-sm-start">
                       <h6 className="fw-bold text-dark mb-1">{item.name}</h6>
+                      {item.packagingOption && item.packagingOption.name && (
+                        <div className="mb-1">
+                          <span className="badge bg-success-subtle text-success border border-success-subtle rounded-pill small px-2 py-1">
+                            🌾 {item.packagingOption.name}
+                          </span>
+                        </div>
+                      )}
                       <div className="text-primary-custom fw-black fs-5">
                         {Number(item.price || 0).toLocaleString('pt-PT')} MT
+                        {item.unit && !item.packagingOption ? <span className="fs-6 text-muted fw-normal"> /{item.unit}</span> : null}
                       </div>
                     </div>
 
@@ -194,8 +204,8 @@ export default function CartScreen() {
             </div>
 
             <div className="d-flex justify-content-between mb-3 text-muted">
-              <span>{t('common.shipping')} ({groupedByStore.length} {groupedByStore.length === 1 ? 'loja' : 'lojas'})</span>
-              <span className="fw-bold text-dark">{deliveryFee.toLocaleString('pt-PT')} MT</span>
+              <span>{t('common.shipping')}</span>
+              <span className="fw-bold text-primary-custom small">A calcular no checkout</span>
             </div>
 
             <hr className="my-3" />

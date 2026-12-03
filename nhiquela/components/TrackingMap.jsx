@@ -293,6 +293,8 @@ export default function TrackingMap({ orderId, destination, origin, stepStatus, 
     return map[c] || '#9333EA';
   };
 
+  const premiumDarkMapStyle = [];
+
   // Fallback initial region to Maputo or destination
   const initialRegion = {
     latitude: destination?.latitude || -25.9655,

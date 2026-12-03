@@ -1,5 +1,6 @@
-import { StyleSheet, Text, TouchableOpacity, View, ScrollView, ActivityIndicator, Alert, Image, Clipboard, Modal, TextInput, Platform } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View, ScrollView, ActivityIndicator, Alert, Image, Modal, TextInput, Platform } from 'react-native';
 import React, { useEffect, useState, useMemo } from 'react';
+import { appendFileToFormData, showAlert, copyToClipboard } from '../utils/webCompat';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import api from '../hooks/createConnectionApi';
 import Radio from '../components/Radio';
@@ -36,7 +37,8 @@ const PaymentMethod = () => {
     selectedVehicle: passedVehicle,
     deliveryPrice: passedDeliveryPrice,
     distanceKm: passedDistanceKm,
-    totalToPay: passedTotalToPay
+    totalToPay: passedTotalToPay,
+    userLocation: passedUserLocation
   } = route.params || {};
 
   const [selectedPayment, setSelectedPayment] = useState("");
@@ -80,6 +82,8 @@ const PaymentMethod = () => {
     ? rawAddress
     : (rawAddress?.address ?? rawAddress?.fullAddress ?? '');
   const selectedVehicle = passedVehicle || null;
+  const reduxUserLocation = useSelector((state) => state.location?.userLocation);
+  const resolvedUserLocation = passedUserLocation || reduxUserLocation || null;
 
   const activeSeller = passedSeller || sellers[0] || items[0]?.seller || null;
   const hasDigitalItems = useMemo(() => {
@@ -318,7 +322,7 @@ const PaymentMethod = () => {
           console.log('[Upload] URI:', imageUri);
 
           const formData = new FormData();
-          formData.append('file', {
+          await appendFileToFormData(formData, 'file', {
             uri: Platform.OS === 'android' ? imageUri : imageUri.replace('file://', ''),
             name: filename,
             type: mimeType,
@@ -373,7 +377,7 @@ const PaymentMethod = () => {
   };
 
   const handleCopy = (text, label) => {
-    Clipboard.setString(String(text));
+    copyToClipboard(String(text));
     toast.show(`✨ ${label} copiado com sucesso!`, {
       type: 'success',
       placement: 'top',
@@ -456,37 +460,52 @@ const PaymentMethod = () => {
       const originAddress = sellerObj?.address || sellerObj?.name || 'Fornecedor';
       const originLat = parseFloat(sellerObj?.latitude || sellerObj?.lat || 0);
       const originLng = parseFloat(sellerObj?.longitude || sellerObj?.lng || 0);
+      const destLat = (!isUserWantDelivery || hasDigitalItems) ? 0 : parseFloat(resolvedUserLocation?.latitude ?? resolvedUserLocation?.lat ?? 0);
+      const destLng = (!isUserWantDelivery || hasDigitalItems) ? 0 : parseFloat(resolvedUserLocation?.longitude ?? resolvedUserLocation?.lng ?? 0);
+      const finalDeliveryFee = hasDigitalItems || !isUserWantDelivery ? 0 : parseFloat((deliveryPrice || 0).toFixed(2));
 
       const orderPayload = {
         orderItems: items.map(item => ({
           _id: item._id,
+          product: item._id,
           name: item.name,
-          quantity: item.quantity || 1,
-          price: item.price,
+          quantity: Number(item.quantity || 1),
+          price: Number(item.price || 0),
           image: item.image,
           seller: item.seller?._id || item.seller,
           onSale: item.onSale,
           discount: item.discount,
           priceFromSeller: item.priceFromSeller,
           sellerEarningsAfterDiscount: item.sellerEarningsAfterDiscount,
+          unit: item.packagingOption?.unit || item.unit || 'kg',
+          isAgricultural: Boolean(item.isAgricultural || item.packagingOption),
+          packagingOption: item.packagingOption ? {
+            name: item.packagingOption.name,
+            unit: item.packagingOption.unit || item.unit || 'kg',
+            weightKg: item.packagingOption.weightKg,
+            price: Number(item.packagingOption.price || item.price || 0),
+          } : undefined,
         })),
         address: addressStr || 'Levantamento na loja',
         deliveryAddress: {
           fullName: userData.name || 'Cliente',
           address: addressStr || 'Levantamento na loja',
           phoneNumber: String(userData.phoneNumber || ''),
-          alternativePhoneNumber: String(userData.alternativePhoneNumber || '')
+          alternativePhoneNumber: String(userData.alternativePhoneNumber || ''),
+          lat: destLat,
+          lng: destLng,
         },
         // Origem (fornecedor) e destino (cliente) para o Trajeto do Serviço
         origin: originAddress,
         destination: addressStr || 'Levantamento na loja',
         originDetails: { address: originAddress, lat: originLat, lng: originLng },
-        destinationDetails: { address: addressStr || 'Levantamento na loja', lat: 0, lng: 0 },
+        destinationDetails: { address: addressStr || 'Levantamento na loja', lat: destLat, lng: destLng },
         paymentMethod: selectedPayment || 'Dinheiro',
         totalPrice: parseFloat(totalToPay.toFixed(2)),
         itemsPrice: parseFloat((itemsPrice || 0).toFixed(2)),
         ivaTax: parseFloat((iva || 0).toFixed(2)),
-        addressPrice: hasDigitalItems ? 0 : parseFloat((deliveryPrice || 0).toFixed(2)),
+        deliveryPrice: finalDeliveryFee,
+        addressPrice: finalDeliveryFee,
         itemsPriceForSeller: parseFloat((totalSellerEarningsAfterDiscount || 0).toFixed(2)),
         isPaid: false,
         user: { _id: userData._id, name: userData.name, phoneNumber: userData.phoneNumber },

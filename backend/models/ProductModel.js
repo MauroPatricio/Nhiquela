@@ -56,6 +56,30 @@ const productSchema = new mongoose.Schema(
       }
     ],
 
+    // 🔥 CAMPOS DE PRODUTO AGRÍCOLA / COMMODITIES
+    isAgricultural: { type: Boolean, default: false },
+    unit: { 
+      type: String, 
+      enum: ['kg', 'g', 't', 'saco', 'embalagem', 'unidade', 'litro', 'lata', 'tonelada'],
+      default: 'kg' 
+    },
+    allowDecimalQuantity: { type: Boolean, default: false },
+    minOrderQuantity: { type: Number, default: 1, min: 0.1 },
+    originProvince: { type: String, default: '' },
+    originDistrict: { type: String, default: '' },
+    harvestYear: { type: Number },
+    packagingOptions: [
+      {
+        name: { type: String, required: true }, // ex: "1 kg", "Saco de 25 kg", "Saco de 50 kg", "Tonelada (1000 kg)"
+        unit: { type: String, default: 'kg' },
+        weightKg: { type: Number }, // peso equivalente em kg (útil para cálculo de frete)
+        price: { type: Number, required: true }, // preço específico e independente configurado pelo vendedor
+        stock: { type: Number, default: 0 },
+        sku: { type: String },
+        isDefault: { type: Boolean, default: false }
+      }
+    ],
+
     // 🔥 CAMPOS DE PRODUTO DIGITAL
     productType: { type: String, enum: ['PHYSICAL', 'DIGITAL'], default: 'PHYSICAL' },
     digitalType: { type: String, enum: ['SUBSCRIPTION', 'KEY', 'ACCOUNT', 'VOUCHER', 'FILE_LINK'], default: 'KEY' },

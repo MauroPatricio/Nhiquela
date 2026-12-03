@@ -11,6 +11,7 @@ import * as Notifications from 'expo-notifications';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, SIZES, RADIUS, SHADOWS, getStatusColor } from '../constants/theme';
 import useSocket from '../hooks/useSocket';
+import SellerAnalyticsCharts from '../components/SellerAnalyticsCharts';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -31,6 +32,7 @@ const Home = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [showNotificationPrompt, setShowNotificationPrompt] = useState(false);
   const [lastUpdate, setLastUpdate] = useState(null);
+  const [viewMode, setViewMode] = useState('orders'); // 'orders' | 'analytics'
   
   // Realtime Incoming Order Modal States
   const [incomingOrder, setIncomingOrder] = useState(null);
@@ -984,6 +986,32 @@ const Home = () => {
           </View>
         </View>
 
+        {/* Alternar entre Pedidos e Gráficos de Gestão */}
+        <View style={styles.viewModeBar}>
+          <TouchableOpacity
+            style={[styles.viewModeBtn, viewMode === 'orders' && styles.viewModeBtnActive]}
+            onPress={() => setViewMode('orders')}
+          >
+            <Ionicons name="receipt-outline" size={16} color={viewMode === 'orders' ? '#FFFFFF' : COLORS.textSecondary} />
+            <Text style={[styles.viewModeText, viewMode === 'orders' && styles.viewModeTextActive]}>
+              Pedidos ({orders.length})
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.viewModeBtn, viewMode === 'analytics' && styles.viewModeBtnActive]}
+            onPress={() => setViewMode('analytics')}
+          >
+            <Ionicons name="bar-chart-outline" size={16} color={viewMode === 'analytics' ? '#FFFFFF' : COLORS.textSecondary} />
+            <Text style={[styles.viewModeText, viewMode === 'analytics' && styles.viewModeTextActive]}>
+              Gráficos & Gestão
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {viewMode === 'analytics' ? (
+          <SellerAnalyticsCharts token={userData?.token} orders={orders} />
+        ) : (
+        <>
         {/* Filtros */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -1061,6 +1089,8 @@ const Home = () => {
             </View>
           )}
         </View>
+        </>
+        )}
       </ScrollView>
 
       <FlashMessage position="top" />
@@ -1221,6 +1251,36 @@ const styles = StyleSheet.create({
   section: {
     paddingHorizontal: 20,
     marginBottom: 8,
+  },
+  viewModeBar: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginBottom: 14,
+    backgroundColor: COLORS.surface2,
+    borderRadius: 14,
+    padding: 4,
+    borderWidth: 1,
+    borderColor: COLORS.borderLight,
+  },
+  viewModeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  viewModeBtnActive: {
+    backgroundColor: '#10B981',
+  },
+  viewModeText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  viewModeTextActive: {
+    color: '#FFFFFF',
   },
   sectionHeader: {
     flexDirection: 'row',

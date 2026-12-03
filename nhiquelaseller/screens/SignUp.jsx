@@ -6,6 +6,7 @@ import {
   Platform, Keyboard, ActivityIndicator, Animated, StatusBar, Modal, FlatList
 } from 'react-native';
 import api from '../hooks/createConnectionApi';
+import { appendFileToFormData } from '../utils/webCompat';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
@@ -165,7 +166,7 @@ export default function SignUp() {
       const fileName = imageUri.split('/').pop();
       const fileType = fileName.split('.').pop();
       const formData = new FormData();
-      formData.append('file', {
+      await appendFileToFormData(formData, 'file', {
         uri: Platform.OS === 'ios' ? imageUri.replace('file://', '') : imageUri,
         name: fileName,
         type: `image/${fileType}`,

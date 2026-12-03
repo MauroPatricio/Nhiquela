@@ -14,12 +14,16 @@ export default function SupplierProductsScreen() {
   
   // Estado do formulário
   const [currentProduct, setCurrentProduct] = useState({
-    _id: '', name: '', price: '', countInStock: '', category: '', description: '', image: ''
+    _id: '', name: '', price: '', countInStock: '', category: '', description: '', image: '',
+    isAgricultural: false, unit: 'kg', minOrderQuantity: 1, allowDecimalQuantity: false,
+    originProvince: 'Maputo Cidade', harvestYear: new Date().getFullYear(), packagingOptions: []
   });
 
   const userInfo = useSelector(selectUser);
 
   const [categoriesList, setCategoriesList] = useState([]);
+  const [provincesList, setProvincesList] = useState([]);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   useEffect(() => {
     if (userInfo) {
@@ -28,22 +32,26 @@ export default function SupplierProductsScreen() {
   }, [userInfo]);
 
   useEffect(() => {
-    const loadCategories = async () => {
+    const loadMeta = async () => {
       try {
-        const { data } = await api.get('/categories');
-        setCategoriesList(Array.isArray(data) ? data : (data.categories || []));
+        const [catRes, provRes] = await Promise.all([
+          api.get('/categories').catch(() => ({ data: [] })),
+          api.get('/provinces').catch(() => ({ data: [] }))
+        ]);
+        setCategoriesList(Array.isArray(catRes.data) ? catRes.data : (catRes.data?.categories || []));
+        setProvincesList(Array.isArray(provRes.data) ? provRes.data : (provRes.data?.provinces || []));
       } catch (err) {
-        console.log('Erro ao carregar categorias:', err.message);
+        console.log('Erro ao carregar metadados:', err.message);
       }
     };
-    loadCategories();
+    loadMeta();
   }, []);
 
   const fetchProducts = async () => {
     if (!userInfo) return;
     setLoading(true);
     try {
-      const { data } = await api.get(`/products?seller=${userInfo._id}`);
+      const { data } = await api.get(`/products?seller=${userInfo._id}&pageSize=100`);
       setProducts(data.products || []);
     } catch (error) {
       toast.error('Erro ao buscar produtos.');
@@ -56,10 +64,38 @@ export default function SupplierProductsScreen() {
     e.preventDefault();
     setSaving(true);
     const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-    
-    // Processar arrays de cores e tamanhos
+
+    const cleanPackaging = Array.isArray(currentProduct.packagingOptions)
+      ? currentProduct.packagingOptions
+          .filter(opt => opt.name && Number(opt.price) > 0)
+          .map((opt, idx) => ({
+            name: opt.name.trim(),
+            unit: opt.unit || currentProduct.unit || 'kg',
+            weightKg: Number(opt.weightKg || 1),
+            price: Number(opt.price || 0),
+            stock: Number(opt.stock || 0),
+            isDefault: idx === 0
+          }))
+      : [];
+
+    const totalPkgStock = cleanPackaging.reduce((s, o) => s + Number(o.stock || 0), 0);
+    const matchedProv = provincesList.find(p => p._id === currentProduct.province || p.name === currentProduct.province);
+
     const payload = {
       ...currentProduct,
+      nome: currentProduct.name,
+      name: currentProduct.name,
+      brand: (currentProduct.brand || '').trim() || (currentProduct.isAgricultural ? 'Produção Local' : 'Genérico'),
+      province: matchedProv?._id || undefined,
+      price: Number(currentProduct.price || (cleanPackaging[0]?.price || 0)),
+      countInStock: cleanPackaging.length > 0 && !currentProduct.countInStock ? totalPkgStock : Number(currentProduct.countInStock || 0),
+      isAgricultural: Boolean(currentProduct.isAgricultural),
+      unit: currentProduct.unit || 'kg',
+      minOrderQuantity: Number(currentProduct.minOrderQuantity || 1),
+      allowDecimalQuantity: Boolean(currentProduct.allowDecimalQuantity),
+      originProvince: currentProduct.originProvince || matchedProv?.name || '',
+      harvestYear: currentProduct.harvestYear ? Number(currentProduct.harvestYear) : undefined,
+      packagingOptions: cleanPackaging,
       colors: typeof currentProduct.colors === 'string' ? currentProduct.colors.split(',').map(c => c.trim()).filter(Boolean) : currentProduct.colors,
       sizes: typeof currentProduct.sizes === 'string' ? currentProduct.sizes.split(',').map(s => s.trim()).filter(Boolean) : currentProduct.sizes,
     };
@@ -118,12 +154,19 @@ export default function SupplierProductsScreen() {
       countInStock: '',
       isOrdered: false,
       category: categoriesList[0]?._id || '',
-      province: 'Maputo Cidade',
+      province: provincesList[0]?._id || '',
       brand: '',
       colors: '',
       sizes: '',
       description: '',
-      image: ''
+      image: '',
+      isAgricultural: false,
+      unit: 'kg',
+      minOrderQuantity: 1,
+      allowDecimalQuantity: false,
+      originProvince: 'Maputo Cidade',
+      harvestYear: new Date().getFullYear(),
+      packagingOptions: []
     });
     setShowModal(true);
   };
@@ -131,7 +174,7 @@ export default function SupplierProductsScreen() {
   const openEditProductModal = (prod) => {
     setCurrentProduct({
       _id: prod._id,
-      name: prod.name,
+      name: prod.nome || prod.name,
       productType: prod.productType || 'PHYSICAL',
       digitalInstructions: prod.digitalInstructions || '',
       price: prod.priceFromSeller || prod.price,
@@ -139,12 +182,19 @@ export default function SupplierProductsScreen() {
       countInStock: prod.countInStock,
       isOrdered: prod.isOrdered || false,
       category: prod.category?._id || prod.category || '',
-      province: prod.province || 'Maputo Cidade',
+      province: prod.province?._id || prod.province || '',
       brand: prod.brand || '',
       colors: Array.isArray(prod.colors) ? prod.colors.join(', ') : (prod.colors || ''),
       sizes: Array.isArray(prod.sizes) ? prod.sizes.join(', ') : (prod.sizes || ''),
       description: prod.description || '',
-      image: prod.image || (prod.images && prod.images.length > 0 ? prod.images[0].url : '')
+      image: prod.image || (prod.images && prod.images.length > 0 ? prod.images[0].url : ''),
+      isAgricultural: Boolean(prod.isAgricultural),
+      unit: prod.unit || 'kg',
+      minOrderQuantity: prod.minOrderQuantity || 1,
+      allowDecimalQuantity: Boolean(prod.allowDecimalQuantity),
+      originProvince: prod.originProvince || 'Maputo Cidade',
+      harvestYear: prod.harvestYear || new Date().getFullYear(),
+      packagingOptions: Array.isArray(prod.packagingOptions) ? prod.packagingOptions : []
     });
     setShowModal(true);
   };
@@ -283,6 +333,123 @@ export default function SupplierProductsScreen() {
                       </label>
                     </div>
 
+                    <div className="p-3 rounded-3 mb-3 border" style={{ backgroundColor: '#f0fdf4' }}>
+                      <div className="form-check mb-2">
+                        <input
+                          className="form-check-input"
+                          type="checkbox"
+                          id="isAgriCheck"
+                          checked={Boolean(currentProduct.isAgricultural)}
+                          onChange={(e) => setCurrentProduct({ ...currentProduct, isAgricultural: e.target.checked })}
+                        />
+                        <label className="form-check-label small text-success fw-bold" htmlFor="isAgriCheck">
+                          🌾 Produto Agrícola / Cereal (kg, Saco, Tonelada)
+                        </label>
+                      </div>
+
+                      {currentProduct.isAgricultural && (
+                        <>
+                          <div className="row g-2 mb-2">
+                            <div className="col-md-3">
+                              <label className="form-label small text-muted fw-bold">Unidade Base</label>
+                              <select className="form-select bg-white border-0" value={currentProduct.unit || 'kg'} onChange={(e) => setCurrentProduct({ ...currentProduct, unit: e.target.value })}>
+                                <option value="kg">Quilograma (kg)</option>
+                                <option value="saco">Saco</option>
+                                <option value="tonelada">Tonelada</option>
+                                <option value="lata">Lata</option>
+                                <option value="g">Grama (g)</option>
+                                <option value="unidade">Unidade</option>
+                              </select>
+                            </div>
+                            <div className="col-md-3">
+                              <label className="form-label small text-muted fw-bold">Qtd. Mínima</label>
+                              <input type="number" step="0.1" min="0.1" className="form-control bg-white border-0" value={currentProduct.minOrderQuantity || 1} onChange={(e) => setCurrentProduct({ ...currentProduct, minOrderQuantity: e.target.value })} />
+                            </div>
+                            <div className="col-md-3">
+                              <label className="form-label small text-muted fw-bold">Província Origem</label>
+                              <input type="text" className="form-control bg-white border-0" placeholder="Ex: Zambézia" value={currentProduct.originProvince || ''} onChange={(e) => setCurrentProduct({ ...currentProduct, originProvince: e.target.value })} />
+                            </div>
+                            <div className="col-md-3">
+                              <label className="form-label small text-muted fw-bold">Ano Colheita</label>
+                              <input type="number" className="form-control bg-white border-0" value={currentProduct.harvestYear || ''} onChange={(e) => setCurrentProduct({ ...currentProduct, harvestYear: e.target.value })} />
+                            </div>
+                          </div>
+
+                          <div className="form-check mb-2">
+                            <input
+                              className="form-check-input"
+                              type="checkbox"
+                              id="allowDecCheck"
+                              checked={Boolean(currentProduct.allowDecimalQuantity)}
+                              onChange={(e) => setCurrentProduct({ ...currentProduct, allowDecimalQuantity: e.target.checked })}
+                            />
+                            <label className="form-check-label small text-dark" htmlFor="allowDecCheck">
+                              Permitir quantidades fracionadas (ex: 0.5 kg, 2.5 kg)
+                            </label>
+                          </div>
+
+                          <div className="mt-2">
+                            <div className="d-flex justify-content-between align-items-center mb-2">
+                              <span className="small fw-bold text-dark">Opções de Embalagem / Sacos</span>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-success rounded-pill py-0 px-2"
+                                onClick={() => setCurrentProduct({
+                                  ...currentProduct,
+                                  packagingOptions: [
+                                    ...(currentProduct.packagingOptions || []),
+                                    { name: 'Saco 50 kg', unit: 'saco', weightKg: 50, price: '', stock: 10 }
+                                  ]
+                                })}
+                              >
+                                + Adicionar Embalagem
+                              </button>
+                            </div>
+                            {(currentProduct.packagingOptions || []).map((opt, idx) => (
+                              <div key={idx} className="row g-2 mb-2 align-items-center">
+                                <div className="col-4">
+                                  <input type="text" className="form-control form-control-sm" placeholder="Ex: Saco 50 kg" value={opt.name || ''} onChange={(e) => {
+                                    const next = [...currentProduct.packagingOptions];
+                                    next[idx] = { ...next[idx], name: e.target.value };
+                                    setCurrentProduct({ ...currentProduct, packagingOptions: next });
+                                  }} />
+                                </div>
+                                <div className="col-2">
+                                  <input type="number" step="0.1" className="form-control form-control-sm" placeholder="Peso kg" value={opt.weightKg || ''} onChange={(e) => {
+                                    const next = [...currentProduct.packagingOptions];
+                                    next[idx] = { ...next[idx], weightKg: e.target.value };
+                                    setCurrentProduct({ ...currentProduct, packagingOptions: next });
+                                  }} />
+                                </div>
+                                <div className="col-3">
+                                  <input type="number" step="0.01" className="form-control form-control-sm" placeholder="Preço MT" value={opt.price || ''} onChange={(e) => {
+                                    const next = [...currentProduct.packagingOptions];
+                                    next[idx] = { ...next[idx], price: e.target.value };
+                                    setCurrentProduct({ ...currentProduct, packagingOptions: next });
+                                  }} />
+                                </div>
+                                <div className="col-2">
+                                  <input type="number" className="form-control form-control-sm" placeholder="Stock" value={opt.stock ?? ''} onChange={(e) => {
+                                    const next = [...currentProduct.packagingOptions];
+                                    next[idx] = { ...next[idx], stock: e.target.value };
+                                    setCurrentProduct({ ...currentProduct, packagingOptions: next });
+                                  }} />
+                                </div>
+                                <div className="col-1 text-end">
+                                  <button type="button" className="btn btn-sm btn-link text-danger p-0" onClick={() => {
+                                    setCurrentProduct({
+                                      ...currentProduct,
+                                      packagingOptions: currentProduct.packagingOptions.filter((_, i) => i !== idx)
+                                    });
+                                  }}>✕</button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </div>
+
                     <div className="row g-3 mb-3">
                       <div className="col-md-6">
                         <label className="form-label small text-muted fw-bold">Categoria *</label>
@@ -351,17 +518,27 @@ export default function SupplierProductsScreen() {
                           type="file"
                           accept="image/*"
                           className="form-control bg-light border-0"
-                          onChange={(e) => {
-                            const file = e.target.files[0];
-                            if (file) {
-                              const reader = new FileReader();
-                              reader.onloadend = () => {
-                                setCurrentProduct({ ...currentProduct, image: reader.result });
-                              };
-                              reader.readAsDataURL(file);
+                          disabled={uploadingImage}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const fd = new FormData();
+                            fd.append('file', file);
+                            setUploadingImage(true);
+                            try {
+                              const { data } = await api.post('/upload', fd, {
+                                headers: { 'Content-Type': 'multipart/form-data' }
+                              });
+                              setCurrentProduct(prev => ({ ...prev, image: data.secure_url || data.url }));
+                              toast.success('Imagem carregada!');
+                            } catch (err) {
+                              toast.error('Erro ao enviar imagem para o servidor.');
+                            } finally {
+                              setUploadingImage(false);
                             }
                           }}
                         />
+                        {uploadingImage && <small className="text-muted">A enviar imagem...</small>}
                       </div>
                     </div>
 

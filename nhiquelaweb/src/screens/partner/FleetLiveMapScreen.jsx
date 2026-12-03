@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import io from 'socket.io-client';
-import api from '../../api';
+import api, { SOCKET_URL } from '../../api';
 import { toast } from 'react-toastify';
 import { FaTruck, FaSyncAlt, FaTimes, FaBatteryFull, FaTachometerAlt, FaRoute } from 'react-icons/fa';
 import './FleetLiveMap.css';
@@ -47,7 +47,7 @@ export default function FleetLiveMapScreen() {
   useEffect(() => {
     fetchLiveData();
 
-    const socket = io(import.meta.env.VITE_API_URL || 'http://localhost:5000');
+    const socket = io(SOCKET_URL);
     
     socket.on('fleet_location_update', (data) => {
       if (!data || !data.driverId) return;

@@ -66,8 +66,9 @@ const __dirname = path.dirname(__filename);
 
 // Local Upload Route - Now redirects to Cloudinary transparently
 uploadRouter.post('/local', upload.any(), async (req, res) => {
+    let file = null;
     try {
-        const file = req.file || (req.files && req.files[0]);
+        file = req.file || (req.files && req.files[0]);
         if (!file) {
             return res.status(400).send({ message: 'Nenhum ficheiro enviado' });
         }

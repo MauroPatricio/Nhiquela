@@ -13,6 +13,7 @@ import { toast } from 'react-toastify';
 import { useTranslation } from 'react-i18next';
 import LanguageSelector from '../components/LanguageSelector';
 import api from '../api';
+import './LandingPagePremium.css';
 
 export default function LandingPage() {
   const { t } = useTranslation();
@@ -212,6 +213,33 @@ export default function LandingPage() {
   }), [t]);
 
   const currentMockup = mockups[activeTab];
+
+  const renderHighlightedBrand = (text, highlightClass = 'nhq-brand-gradient', fallbackSuffix = '') => {
+    const safeText = String(text || '');
+    if (!/nhiquela/i.test(safeText)) {
+      return (
+        <>
+          {safeText}
+          {fallbackSuffix ? (
+            <>
+              {' '}
+              <span className={highlightClass}>{fallbackSuffix}</span>
+            </>
+          ) : null}
+        </>
+      );
+    }
+    const parts = safeText.split(/(nhiquela[?.]?)/i);
+    return parts.map((part, idx) =>
+      /^nhiquela[?.]?$/i.test(part) ? (
+        <span key={idx} className={highlightClass}>
+          {part}
+        </span>
+      ) : (
+        <span key={idx}>{part}</span>
+      )
+    );
+  };
 
   return (
     <div className="nhiquela-landing-root min-vh-100 position-relative">
@@ -510,14 +538,21 @@ export default function LandingPage() {
       {/* ========================================================================= */}
       {/* 2. "O QUE POSSO FAZER COM A NHIQUELA?" — O ECOSSISTEMA COMPLETO           */}
       {/* ========================================================================= */}
-      <section className="py-5 bg-white border-top border-bottom position-relative overflow-hidden">
-        <div className="container py-4 position-relative" style={{ zIndex: 2 }}>
-          <div className="text-center mb-5">
-
-            <h2 className="display-4 fw-black text-dark mb-3" style={{ letterSpacing: '-1.5px' }}>
-              {t('landing.whatCanIDo', 'O que posso fazer com a')} <span style={{ background: 'linear-gradient(135deg, #7F00FF 0%, #2563EB 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>nhiquela?</span>
+      <section className="nhq-eco-section">
+        <div className="container position-relative" style={{ zIndex: 2 }}>
+          <div className="nhq-section-header">
+            <span className="nhq-eyebrow">
+              <span className="nhq-eyebrow-dot" />
+              <span>{t('landing.ecoEyebrow', 'Ecossistema Completo')}</span>
+            </span>
+            <h2 className="nhq-section-title">
+              {renderHighlightedBrand(
+                t('landing.whatCanIDo', 'O que posso fazer com a'),
+                'nhq-brand-gradient',
+                'nhiquela?'
+              )}
             </h2>
-            <p className="lead text-secondary mx-auto mb-0" style={{ maxWidth: '750px', fontSize: '1.15rem' }}>
+            <p className="nhq-section-subtitle">
               {t('landing.whatCanIDoDesc', 'Conectamos todas as suas necessidades do dia a dia num único ecossistema digital inteligente, rápido e confiável em Moçambique.')}
             </p>
           </div>
@@ -525,240 +560,135 @@ export default function LandingPage() {
           <div className="row g-4 justify-content-center">
             {/* 🛍️ COMPRAR */}
             <div className="col-12 col-md-6 col-lg-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #FAF5FF 100%)',
-                  border: '1px solid rgba(127, 0, 255, 0.15)',
-                  transition: 'all 0.35s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-6px)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(127, 0, 255, 0.25)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.05)';
-                }}
-              >
-                <div className="d-flex align-items-center gap-3 mb-3">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0"
-                    style={{
-                      width: '60px',
-                      height: '60px',
-                      background: 'linear-gradient(135deg, #7F00FF 0%, #9333EA 100%)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faShoppingBag} size="lg" />
+              <div className="nhq-eco-card nhq-eco-card--purple">
+                <div className="nhq-eco-head">
+                  <div className="nhq-eco-identity">
+                    <div className="nhq-eco-icon">
+                      <FontAwesomeIcon icon={faShoppingBag} size="lg" />
+                    </div>
+                    <div>
+                      <h4 className="nhq-eco-title">{t('landing.buy', 'Comprar')}</h4>
+                      <span className="nhq-eco-subtag">{t('landing.marketAndStores', 'Mercado & Lojas')}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="fw-extrabold text-dark mb-0">{t('landing.buy', 'Comprar')}</h4>
-                    <span className="badge bg-light text-primary-custom border rounded-pill small" style={{ fontSize: '11px' }}>{t('landing.marketAndStores', 'Mercado & Lojas')}</span>
-                  </div>
+                  <Link to="/shop" className="nhq-eco-arrow" aria-label={t('nav.marketplace', 'Marketplace')}>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
-                <p className="text-secondary small mb-3" style={{ lineHeight: '1.6' }}>
+                <p className="nhq-eco-desc">
                   {t('landing.marketAndStoresDesc', 'Produtos de lojas e estabelecimentos de parceiros confiáveis.')}
                 </p>
-                <div className="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.requestOrder', 'Solicitar pedido')}
-                  </span>
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.buyProducts', 'Compra de produtos')}
-                  </span>
+                <div className="nhq-eco-chips">
+                  <span className="nhq-eco-chip">{t('landing.requestOrder', 'Solicitar pedido')}</span>
+                  <span className="nhq-eco-chip">{t('landing.buyProducts', 'Compra de produtos')}</span>
                 </div>
               </div>
             </div>
 
             {/* 📦 ENVIAR */}
             <div className="col-12 col-md-6 col-lg-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #F0F9FF 100%)',
-                  border: '1px solid rgba(37, 99, 235, 0.15)',
-                  transition: 'all 0.35s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-6px)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(37, 99, 235, 0.25)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.05)';
-                }}
-              >
-                <div className="d-flex align-items-center gap-3 mb-3">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0"
-                    style={{
-                      width: '60px',
-                      height: '60px',
-                      background: 'linear-gradient(135deg, #2563EB 0%, #3B82F6 100%)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faBox} size="lg" />
+              <div className="nhq-eco-card nhq-eco-card--blue">
+                <div className="nhq-eco-head">
+                  <div className="nhq-eco-identity">
+                    <div className="nhq-eco-icon">
+                      <FontAwesomeIcon icon={faBox} size="lg" />
+                    </div>
+                    <div>
+                      <h4 className="nhq-eco-title">{t('landing.send', 'Enviar')}</h4>
+                      <span className="nhq-eco-subtag">{t('landing.expressParcels', 'Encomendas Expressas')}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="fw-extrabold text-dark mb-0">{t('landing.send', 'Enviar')}</h4>
-                    <span className="badge bg-light text-primary border rounded-pill small" style={{ fontSize: '11px' }}>{t('landing.expressParcels', 'Encomendas Expressas')}</span>
-                  </div>
+                  <Link to="/shop" className="nhq-eco-arrow" aria-label={t('nav.marketplace', 'Marketplace')}>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
-                <p className="text-secondary small mb-3" style={{ lineHeight: '1.6' }}>
+                <p className="nhq-eco-desc">
                   {t('landing.expressParcelsDesc', 'Documentos, encomendas e mercadorias com envio seguro.')}
                 </p>
-                <div className="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.documents', '📄 Documentos')}
-                  </span>
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.fastParcels', '✉️ Encomendas rápidas')}
-                  </span>
+                <div className="nhq-eco-chips">
+                  <span className="nhq-eco-chip">{t('landing.documents', '📄 Documentos')}</span>
+                  <span className="nhq-eco-chip">{t('landing.fastParcels', '✉️ Encomendas rápidas')}</span>
                 </div>
               </div>
             </div>
 
             {/* 🚚 TRANSPORTAR */}
             <div className="col-12 col-md-6 col-lg-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%)',
-                  border: '1px solid rgba(30, 41, 59, 0.15)',
-                  transition: 'all 0.35s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-6px)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(30, 41, 59, 0.25)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.05)';
-                }}
-              >
-                <div className="d-flex align-items-center gap-3 mb-3">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0"
-                    style={{
-                      width: '60px',
-                      height: '60px',
-                      background: 'linear-gradient(135deg, #0F172A 0%, #334155 100%)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faTruck} size="lg" />
+              <div className="nhq-eco-card nhq-eco-card--slate">
+                <div className="nhq-eco-head">
+                  <div className="nhq-eco-identity">
+                    <div className="nhq-eco-icon">
+                      <FontAwesomeIcon icon={faTruck} size="lg" />
+                    </div>
+                    <div>
+                      <h4 className="nhq-eco-title">{t('landing.transport', 'Transportar')}</h4>
+                      <span className="nhq-eco-subtag">{t('landing.freightLogistics', 'Fretes & Logística')}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="fw-extrabold text-dark mb-0">{t('landing.transport', 'Transportar')}</h4>
-                    <span className="badge bg-light text-dark border rounded-pill small" style={{ fontSize: '11px' }}>{t('landing.freightLogistics', 'Fretes & Logística')}</span>
-                  </div>
+                  <Link to="/shop" className="nhq-eco-arrow" aria-label={t('nav.marketplace', 'Marketplace')}>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
-                <p className="text-secondary small mb-3" style={{ lineHeight: '1.6' }}>
+                <p className="nhq-eco-desc">
                   {t('landing.freightLogisticsDesc', 'Carga, mudanças e materiais corporativos ou residenciais.')}
                 </p>
-                <div className="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.relocations', '📦 Mudanças')}
-                  </span>
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.heavyFreight', '🚛 Cargas pesadas')}
-                  </span>
+                <div className="nhq-eco-chips">
+                  <span className="nhq-eco-chip">{t('landing.relocations', '📦 Mudanças')}</span>
+                  <span className="nhq-eco-chip">{t('landing.heavyFreight', '🚛 Cargas pesadas')}</span>
                 </div>
               </div>
             </div>
 
             {/* 🏍️ MOBILIDADE */}
             <div className="col-12 col-md-6 col-lg-6">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #ECFDF5 100%)',
-                  border: '1px solid rgba(16, 185, 129, 0.15)',
-                  transition: 'all 0.35s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-6px)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(16, 185, 129, 0.25)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.05)';
-                }}
-              >
-                <div className="d-flex align-items-center gap-3 mb-3">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0"
-                    style={{
-                      width: '60px',
-                      height: '60px',
-                      background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)'
-                    }}
-                  >
-                    <SteeringWheelIcon size={28} color="#FFFFFF" />
+              <div className="nhq-eco-card nhq-eco-card--emerald">
+                <div className="nhq-eco-head">
+                  <div className="nhq-eco-identity">
+                    <div className="nhq-eco-icon">
+                      <SteeringWheelIcon size={26} color="#FFFFFF" />
+                    </div>
+                    <div>
+                      <h4 className="nhq-eco-title">{t('landing.mobility', 'Mobilidade')}</h4>
+                      <span className="nhq-eco-subtag">{t('landing.urbanTransport', 'Transporte Urbano')}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="fw-extrabold text-dark mb-0">{t('landing.mobility', 'Mobilidade')}</h4>
-                    <span className="badge bg-light text-success border rounded-pill small" style={{ fontSize: '11px' }}>{t('landing.urbanTransport', 'Transporte Urbano')}</span>
-                  </div>
+                  <Link to="/shop" className="nhq-eco-arrow" aria-label={t('nav.marketplace', 'Marketplace')}>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
-                <p className="text-secondary small mb-3" style={{ lineHeight: '1.6' }}>
+                <p className="nhq-eco-desc">
                   {t('landing.urbanTransportDesc', 'Moto-táxi, transporte rápido de passageiros e outros serviços de mobilidade.')}
                 </p>
-                <div className="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.motoTaxi', '🛵 Moto-Táxi')}
-                  </span>
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.fastCommute', 'Deslocação Rápida')}
-                  </span>
+                <div className="nhq-eco-chips">
+                  <span className="nhq-eco-chip">{t('landing.motoTaxi', '🛵 Moto-Táxi')}</span>
+                  <span className="nhq-eco-chip">{t('landing.fastCommute', 'Deslocação Rápida')}</span>
                 </div>
               </div>
             </div>
 
             {/* ⛽ SERVIÇOS */}
             <div className="col-12 col-md-6 col-lg-6">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #FFFBEB 100%)',
-                  border: '1px solid rgba(245, 158, 11, 0.15)',
-                  transition: 'all 0.35s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-6px)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(245, 158, 11, 0.25)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.05)';
-                }}
-              >
-                <div className="d-flex align-items-center gap-3 mb-3">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0"
-                    style={{
-                      width: '60px',
-                      height: '60px',
-                      background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faGasPump} size="lg" />
+              <div className="nhq-eco-card nhq-eco-card--amber">
+                <div className="nhq-eco-head">
+                  <div className="nhq-eco-identity">
+                    <div className="nhq-eco-icon">
+                      <FontAwesomeIcon icon={faGasPump} size="lg" />
+                    </div>
+                    <div>
+                      <h4 className="nhq-eco-title">{t('landing.services', 'Serviços')}</h4>
+                      <span className="nhq-eco-subtag">{t('landing.assistance247', 'Assistência 24/7')}</span>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="fw-extrabold text-dark mb-0">{t('landing.services', 'Serviços')}</h4>
-                    <span className="badge bg-light text-warning border rounded-pill small" style={{ fontSize: '11px' }}>{t('landing.assistance247', 'Assistência 24/7')}</span>
-                  </div>
+                  <Link to="/shop" className="nhq-eco-arrow" aria-label={t('nav.marketplace', 'Marketplace')}>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
-                <p className="text-secondary small mb-3" style={{ lineHeight: '1.6' }}>
+                <p className="nhq-eco-desc">
                   {t('landing.assistance247Desc', 'Reboque, aluguer de viaturas e outros serviços de suporte na estrada.')}
                 </p>
-                <div className="d-flex flex-wrap gap-2 mt-auto pt-3 border-top">
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.towing', 'Reboque')}
-                  </span>
-                  <span className="badge bg-white text-dark border rounded-pill px-3 py-1.5 small fw-bold">
-                    {t('landing.carRental', 'Aluguer de Viaturas')}
-                  </span>
+                <div className="nhq-eco-chips">
+                  <span className="nhq-eco-chip">{t('landing.towing', 'Reboque')}</span>
+                  <span className="nhq-eco-chip">{t('landing.carRental', 'Aluguer de Viaturas')}</span>
                 </div>
               </div>
             </div>
@@ -766,149 +696,108 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ECOSSISTEMA MOCKUP SHOWCASE SECTION (DESIGN ULTRA PROFISSIONAL) */}
-      <section className="py-5 position-relative overflow-hidden" style={{ background: 'linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 50%, #F1F5F9 100%)' }}>
-        <div className="container py-4 position-relative" style={{ zIndex: 2 }}>
-          {/* CABEÇALHO DA SEÇÃO */}
-          <div className="text-center mb-5">
+      {/* ECOSSISTEMA MOCKUP SHOWCASE SECTION (OBSIDIAN DARK GLASS) */}
+      <section className="nhq-showcase-section">
+        <div className="nhq-showcase-grid-bg" />
+        <div className="nhq-showcase-orb nhq-showcase-orb--purple" />
+        <div className="nhq-showcase-orb nhq-showcase-orb--blue" />
 
-            <h2 className="display-4 fw-black text-dark mb-3" style={{ letterSpacing: '-1.5px', lineHeight: '1.15' }}>
+        <div className="container position-relative" style={{ zIndex: 2 }}>
+          <div className="nhq-section-header mb-4">
+            <span className="nhq-eyebrow nhq-eyebrow--dark">
+              <span className="nhq-eyebrow-dot" />
+              <span>{t('landing.showcaseEyebrow', 'Plataforma Sincronizada')}</span>
+            </span>
+            <h2 className="nhq-section-title nhq-section-title--light">
               {t('landing.showcaseTitle', 'Uma plataforma que conecta soluções em perfeita sintonia.')}
             </h2>
-            <p className="lead text-secondary mx-auto mb-0" style={{ maxWidth: '760px', fontSize: '1.15rem', lineHeight: '1.65' }}>
+            <p className="nhq-section-subtitle nhq-section-subtitle--light">
               {t('landing.showcaseSubtitle', 'Explore como o Cliente navega e solicita serviços, o Fornecedor faz a gestão completa do negócio e o Motorista realiza as entregas com rastreamento GPS ativo em tempo real.')}
             </p>
 
             {/* BARRA DE SELEÇÃO DE ABAS INTERATIVAS */}
-            <div className="d-flex justify-content-center flex-wrap gap-2 mt-4 pt-2">
-              {[
-                { id: 'client', label: t('landing.clientAppServicesTab', 'App Cliente (Serviços)'), icon: faShoppingBag, activeBg: '#7F00FF' },
-                { id: 'order', label: t('landing.trackOrderTab', 'Acompanhar Pedido'), icon: faListCheck, activeBg: '#8B5CF6' },
-                { id: 'seller', label: t('landing.supplierAppTab', 'App Fornecedor'), icon: faStore, activeBg: '#10B981' },
-                { id: 'driver', label: t('landing.driverAppTab', 'App Motorista'), customIcon: <SteeringWheelIcon size={18} color="currentColor" />, activeBg: '#059669' },
-                { id: 'map', label: t('landing.gpsRouteTab', 'Trajeto GPS'), icon: faMap, activeBg: '#2563EB' }
-              ].map((tab) => {
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className="btn rounded-pill px-4 py-2.5 fw-bold transition-all d-inline-flex align-items-center gap-2 border"
-                    style={{
-                      backgroundColor: isActive ? tab.activeBg : '#FFFFFF',
-                      color: isActive ? '#FFFFFF' : '#475569',
-                      borderColor: isActive ? tab.activeBg : '#E2E8F0',
-                      boxShadow: isActive ? `0 10px 25px -5px ${tab.activeBg}66` : '0 2px 5px rgba(0,0,0,0.03)',
-                      fontSize: '0.92rem',
-                      transform: isActive ? 'scale(1.03)' : 'scale(1)'
-                    }}
-                  >
-                    {tab.customIcon ? tab.customIcon : <FontAwesomeIcon icon={tab.icon} />}
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+            <div className="nhq-tab-dock-wrap">
+              <div className="nhq-tab-dock">
+                {[
+                  { id: 'client', label: t('landing.clientAppServicesTab', 'App Cliente (Serviços)'), icon: faShoppingBag, activeBg: '#7F00FF' },
+                  { id: 'order', label: t('landing.trackOrderTab', 'Acompanhar Pedido'), icon: faListCheck, activeBg: '#8B5CF6' },
+                  { id: 'seller', label: t('landing.supplierAppTab', 'App Fornecedor'), icon: faStore, activeBg: '#10B981' },
+                  { id: 'driver', label: t('landing.driverAppTab', 'App Motorista'), customIcon: <SteeringWheelIcon size={17} color="currentColor" />, activeBg: '#059669' },
+                  { id: 'map', label: t('landing.gpsRouteTab', 'Trajeto GPS'), icon: faMap, activeBg: '#2563EB' }
+                ].map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`nhq-tab-btn ${isActive ? 'is-active' : ''}`}
+                      style={{ '--tab-color': tab.activeBg }}
+                    >
+                      {tab.customIcon ? tab.customIcon : <FontAwesomeIcon icon={tab.icon} />}
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
           {/* DISPLAY CARD PRINCIPAL DA APLICAÇÃO */}
-          <div
-            className="card border-0 rounded-5 p-4 p-md-5 overflow-hidden position-relative"
-            style={{
-              background: '#FFFFFF',
-              boxShadow: '0 25px 60px -15px rgba(15, 23, 42, 0.12), 0 0 40px rgba(127, 0, 255, 0.06)',
-              border: '1px solid rgba(226, 232, 240, 0.8)'
-            }}
-          >
-            <div className="row align-items-center g-5 position-relative" style={{ zIndex: 2 }}>
-              {/* COLUNA ESQUERDA: MOCKUP INTERATIVO */}
-              <div className="col-lg-5 text-center">
-                <div
-                  className="position-relative d-inline-block p-3 rounded-5 bg-white shadow-lg border overflow-hidden"
-                  style={{ maxWidth: '340px', width: '100%', transition: 'all 0.4s ease' }}
-                >
-                  <div className="position-relative rounded-4 overflow-hidden">
-                    <img
-                      src={currentMockup.image}
-                      alt={currentMockup.title}
-                      className="img-fluid rounded-4 transition-all"
-                      style={{ maxHeight: '460px', width: '100%', objectFit: 'cover' }}
-                      onError={(e) => {
-                        e.target.onerror = null;
-                        e.target.src = 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80';
-                      }}
-                    />
-
-                    {/* FLUTUANTE BADGE DA INTERFACE */}
-                    <span
-                      className="position-absolute top-0 start-50 translate-middle-x mt-3 badge rounded-pill px-4 py-2 shadow-lg fw-bold text-white border border-white"
-                      style={{
-                        backgroundColor: currentMockup.badgeBg || '#7F00FF',
-                        fontSize: '0.82rem',
-                        backdropFilter: 'blur(8px)',
-                        boxShadow: '0 8px 20px rgba(0,0,0,0.25)'
-                      }}
-                    >
-                      {currentMockup.badge}
-                    </span>
+          <div className="nhq-stage-card mt-4">
+            <div className="row align-items-center g-5">
+              {/* COLUNA ESQUERDA: MOCKUP EM MOLDURA METÁLICA */}
+              <div className="col-lg-5">
+                <div className="nhq-phone-stage">
+                  <div
+                    className="nhq-phone-aura"
+                    style={{ backgroundColor: currentMockup.badgeBg || '#7F00FF' }}
+                  />
+                  <div className="nhq-phone-frame">
+                    <div className="nhq-phone-notch" />
+                    <div className="nhq-phone-screen">
+                      <img
+                        src={currentMockup.image}
+                        alt={currentMockup.title}
+                        className="img-fluid"
+                        style={{ maxHeight: '460px', width: '100%', objectFit: 'cover', display: 'block' }}
+                        onError={(e) => {
+                          e.target.onerror = null;
+                          e.target.src = 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80';
+                        }}
+                      />
+                      <span
+                        className="nhq-phone-badge"
+                        style={{ backgroundColor: currentMockup.badgeBg || '#7F00FF' }}
+                      >
+                        {currentMockup.badge}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
 
               {/* COLUNA DIREITA: DETALHES & DESTAQUES TÉCNICOS */}
               <div className="col-lg-7">
+                <h3 className="nhq-stage-title">{currentMockup.title}</h3>
+                <p className="nhq-stage-subtitle">{currentMockup.subtitle}</p>
 
-
-                <h3 className="display-6 fw-extrabold text-dark mb-3" style={{ letterSpacing: '-0.8px' }}>
-                  {currentMockup.title}
-                </h3>
-
-                <p className="lead text-secondary mb-4 fs-5" style={{ lineHeight: '1.65' }}>
-                  {currentMockup.subtitle}
-                </p>
-
-                {/* LISTA DE DESTAQUES EM MICRO-CARDS PROFISSIONAIS */}
                 <div className="d-flex flex-column gap-3 mb-4">
                   {currentMockup.bullets.map((bullet, idx) => (
-                    <div
-                      key={idx}
-                      className="d-flex align-items-start gap-3 p-3 rounded-4 bg-light border transition-all"
-                      style={{ backgroundColor: '#F8FAFC', border: '1px solid #F1F5F9' }}
-                    >
-                      <div
-                        className="rounded-circle text-white d-flex align-items-center justify-content-center flex-shrink-0 shadow-sm"
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          background: 'linear-gradient(135deg, #7F00FF 0%, #2563EB 100%)'
-                        }}
-                      >
-                        <FontAwesomeIcon icon={faCheckCircle} style={{ fontSize: '14px' }} />
+                    <div key={idx} className="nhq-feature-row">
+                      <div className="nhq-feature-check">
+                        <FontAwesomeIcon icon={faCheckCircle} />
                       </div>
-                      <div className="flex-grow-1">
-                        <span className="text-dark fw-bold fs-6" style={{ lineHeight: '1.5', display: 'block' }}>
-                          {bullet}
-                        </span>
-                      </div>
+                      <span className="nhq-feature-text">{bullet}</span>
                     </div>
                   ))}
                 </div>
 
-                {/* AÇÕES E BOTÃO CTA DA ABA */}
-                <div className="pt-2 d-flex flex-wrap align-items-center gap-3">
-                  <Link
-                    to="/shop"
-                    className="btn text-white rounded-pill px-4 py-3 fw-extrabold shadow-lg transition-all d-inline-flex align-items-center gap-2"
-                    style={{
-                      background: 'linear-gradient(135deg, #7F00FF 0%, #9333EA 50%, #6366F1 100%)',
-                      boxShadow: '0 10px 25px -5px rgba(127, 0, 255, 0.45)'
-                    }}
-                  >
-                    <span>Explorar no Marketplace</span>
+                <div className="pt-2">
+                  <Link to="/shop" className="nhq-cta-glow-btn">
+                    <span>{t('landing.exploreMarketplace', 'Explorar no Marketplace')}</span>
                     <FontAwesomeIcon icon={faArrowRight} />
                   </Link>
-
-
                 </div>
               </div>
             </div>
@@ -919,14 +808,20 @@ export default function LandingPage() {
 
 
       {/* SEÇÃO CTA MULTI-FUNIL PREMIUM: JUNTE-SE À NHIQUELA */}
-      <section className="py-5 position-relative overflow-hidden" style={{ background: 'linear-gradient(180deg, #F8FAFC 0%, #EEF2F6 100%)' }}>
-        <div className="container py-4 position-relative" style={{ zIndex: 2 }}>
-          <div className="text-center mb-5">
-
-            <h2 className="display-4 fw-black text-dark mb-3" style={{ letterSpacing: '-1.5px' }}>
-              {t('landing.joinTitle', 'Junte-se à nhiquela.')}
+      <section className="nhq-join-section">
+        <div className="container position-relative" style={{ zIndex: 2 }}>
+          <div className="nhq-section-header">
+            <span className="nhq-eyebrow">
+              <span className="nhq-eyebrow-dot" />
+              <span>{t('landing.joinEyebrow', 'Perfis do Ecossistema')}</span>
+            </span>
+            <h2 className="nhq-section-title">
+              {renderHighlightedBrand(
+                t('landing.joinTitle', 'Junte-se à nhiquela.'),
+                'nhq-brand-gradient'
+              )}
             </h2>
-            <p className="lead text-secondary mx-auto mb-0" style={{ maxWidth: '680px', fontSize: '1.15rem' }}>
+            <p className="nhq-section-subtitle">
               {t('landing.joinSubtitle', 'Escolha o seu perfil de utilização e descubra como a nossa plataforma integrada transforma o seu negócio, os seus ganhos e a sua conveniência diária.')}
             </p>
           </div>
@@ -934,174 +829,60 @@ export default function LandingPage() {
           <div className="row g-4 justify-content-center">
             {/* CARD 1: PARA FORNECEDORES */}
             <div className="col-12 col-md-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 text-center transition-all position-relative overflow-hidden"
-                style={{
-                  background: '#FFFFFF',
-                  boxShadow: '0 20px 40px -15px rgba(127, 0, 255, 0.15)',
-                  border: '1px solid rgba(127, 0, 255, 0.12)',
-                  transition: 'all 0.35s cubic-bezier(0.4, 0, 0.2, 1)'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-8px)';
-                  e.currentTarget.style.boxShadow = '0 30px 60px -20px rgba(127, 0, 255, 0.35)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(127, 0, 255, 0.15)';
-                }}
-              >
-                <div className="card-body d-flex flex-column align-items-center p-2">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white mb-4 shadow-lg"
-                    style={{
-                      width: '76px',
-                      height: '76px',
-                      background: 'linear-gradient(135deg, #7F00FF 0%, #9333EA 100%)',
-                      boxShadow: '0 10px 25px rgba(127, 0, 255, 0.4)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faStore} size="2x" />
-                  </div>
-
-
-
-                  <h3 className="fw-extrabold text-dark mb-3" style={{ letterSpacing: '-0.5px' }}>
-                    {t('landing.forSuppliers', 'Para Fornecedores')}
-                  </h3>
-
-                  <p className="text-secondary mb-4 small" style={{ lineHeight: '1.65', minHeight: '64px' }}>
-                    {t('landing.forSuppliersDesc', 'Multiplique as suas vendas. Exponha os seus produtos a milhares de clientes sem pagar custos fixos de plataforma.')}
-                  </p>
-
-                  <div className="w-100 pt-3 border-top mt-auto">
-                    <Link
-                      to="/signup?type=seller"
-                      className="btn text-white rounded-pill w-100 py-3 fw-extrabold shadow-md transition-all d-flex align-items-center justify-content-center gap-2"
-                      style={{
-                        background: 'linear-gradient(135deg, #7F00FF 0%, #8A2BE2 100%)',
-                        boxShadow: '0 8px 20px rgba(127, 0, 255, 0.3)'
-                      }}
-                    >
-                      <span>Criar Loja Grátis</span>
-                      <FontAwesomeIcon icon={faArrowRight} />
-                    </Link>
-                  </div>
+              <div className="nhq-role-card nhq-role-card--purple">
+                <div className="nhq-role-icon-wrap">
+                  <FontAwesomeIcon icon={faStore} size="2x" />
+                </div>
+                <span className="nhq-role-tag">{t('landing.roleSuppliersTag', 'Lojas & Empresas')}</span>
+                <h3 className="nhq-role-title">{t('landing.forSuppliers', 'Para Fornecedores')}</h3>
+                <p className="nhq-role-desc">
+                  {t('landing.forSuppliersDesc', 'Multiplique as suas vendas. Exponha os seus produtos a milhares de clientes sem pagar custos fixos de plataforma.')}
+                </p>
+                <div className="nhq-role-footer">
+                  <Link to="/signup?type=seller" className="nhq-role-btn">
+                    <span>{t('landing.createFreeStore', 'Criar Loja Grátis')}</span>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
               </div>
             </div>
 
             {/* CARD 2: PARA MOTORISTAS */}
             <div className="col-12 col-md-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 text-center transition-all position-relative overflow-hidden"
-                style={{
-                  background: '#FFFFFF',
-                  boxShadow: '0 20px 40px -15px rgba(16, 185, 129, 0.15)',
-                  border: '1px solid rgba(16, 185, 129, 0.15)',
-                  transition: 'all 0.35s cubic-bezier(0.4, 0, 0.2, 1)'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-8px)';
-                  e.currentTarget.style.boxShadow = '0 30px 60px -20px rgba(16, 185, 129, 0.35)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(16, 185, 129, 0.15)';
-                }}
-              >
-                <div className="card-body d-flex flex-column align-items-center p-2">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white mb-4 shadow-lg"
-                    style={{
-                      width: '76px',
-                      height: '76px',
-                      background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
-                      boxShadow: '0 10px 25px rgba(16, 185, 129, 0.4)'
-                    }}
-                  >
-                    <SteeringWheelIcon size={36} color="#FFFFFF" />
-                  </div>
-
-                  <h3 className="fw-extrabold text-dark mb-3" style={{ letterSpacing: '-0.5px' }}>
-                    {t('landing.forDrivers', 'Para Motoristas')}
-                  </h3>
-
-                  <p className="text-secondary mb-4 small" style={{ lineHeight: '1.65', minHeight: '64px' }}>
-                    {t('landing.forDriversDesc', 'Seja seu próprio chefe. Faça entregas com a Nhiquela e receba os seus ganhos diretamente na sua carteira.')}
-                  </p>
-
-                  <div className="w-100 pt-3 border-top mt-auto">
-                    <Link
-                      to="/signup?type=driver"
-                      className="btn text-white rounded-pill w-100 py-3 fw-extrabold shadow-md transition-all d-flex align-items-center justify-content-center gap-2"
-                      style={{
-                        background: 'linear-gradient(135deg, #10B981 0%, #047857 100%)',
-                        boxShadow: '0 8px 20px rgba(16, 185, 129, 0.3)'
-                      }}
-                    >
-                      <span>Seja um Motorista</span>
-                      <FontAwesomeIcon icon={faArrowRight} />
-                    </Link>
-                  </div>
+              <div className="nhq-role-card nhq-role-card--emerald">
+                <div className="nhq-role-icon-wrap">
+                  <SteeringWheelIcon size={34} color="#FFFFFF" />
+                </div>
+                <span className="nhq-role-tag">{t('landing.roleDriversTag', 'Estafetas & Cargas')}</span>
+                <h3 className="nhq-role-title">{t('landing.forDrivers', 'Para Motoristas')}</h3>
+                <p className="nhq-role-desc">
+                  {t('landing.forDriversDesc', 'Seja seu próprio chefe. Faça entregas com a Nhiquela e receba os seus ganhos diretamente na sua carteira.')}
+                </p>
+                <div className="nhq-role-footer">
+                  <Link to="/signup?type=driver" className="nhq-role-btn">
+                    <span>{t('landing.beADriver', 'Seja um Motorista')}</span>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
               </div>
             </div>
 
             {/* CARD 3: PARA CLIENTES */}
             <div className="col-12 col-md-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 text-center transition-all position-relative overflow-hidden"
-                style={{
-                  background: '#FFFFFF',
-                  boxShadow: '0 20px 40px -15px rgba(37, 99, 235, 0.15)',
-                  border: '1px solid rgba(37, 99, 235, 0.15)',
-                  transition: 'all 0.35s cubic-bezier(0.4, 0, 0.2, 1)'
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-8px)';
-                  e.currentTarget.style.boxShadow = '0 30px 60px -20px rgba(37, 99, 235, 0.35)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = '0 20px 40px -15px rgba(37, 99, 235, 0.15)';
-                }}
-              >
-                <div className="card-body d-flex flex-column align-items-center p-2">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white mb-4 shadow-lg"
-                    style={{
-                      width: '76px',
-                      height: '76px',
-                      background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
-                      boxShadow: '0 10px 25px rgba(37, 99, 235, 0.4)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faShoppingBag} size="2x" />
-                  </div>
-
-
-                  <h3 className="fw-extrabold text-dark mb-3" style={{ letterSpacing: '-0.5px' }}>
-                    {t('landing.forCustomers', 'Para Clientes')}
-                  </h3>
-
-                  <p className="text-secondary mb-4 small" style={{ lineHeight: '1.65', minHeight: '64px' }}>
-                    {t('landing.forCustomersDesc', 'Tudo o que você precisa, onde quer que você esteja. Pague fácil via M-Pesa e e-Mola.')}
-                  </p>
-
-                  <div className="w-100 pt-3 border-top mt-auto">
-                    <Link
-                      to="/shop"
-                      className="btn text-white rounded-pill w-100 py-3 fw-extrabold shadow-md transition-all d-flex align-items-center justify-content-center gap-2"
-                      style={{
-                        background: 'linear-gradient(135deg, #2563EB 0%, #1E40AF 100%)',
-                        boxShadow: '0 8px 20px rgba(37, 99, 235, 0.3)'
-                      }}
-                    >
-                      <span>Explorar Catálogo</span>
-                      <FontAwesomeIcon icon={faArrowRight} />
-                    </Link>
-                  </div>
+              <div className="nhq-role-card nhq-role-card--blue">
+                <div className="nhq-role-icon-wrap">
+                  <FontAwesomeIcon icon={faShoppingBag} size="2x" />
+                </div>
+                <span className="nhq-role-tag">{t('landing.roleCustomersTag', 'Compras & Entregas')}</span>
+                <h3 className="nhq-role-title">{t('landing.forCustomers', 'Para Clientes')}</h3>
+                <p className="nhq-role-desc">
+                  {t('landing.forCustomersDesc', 'Tudo o que você precisa, onde quer que você esteja. Pague fácil via M-Pesa e e-Mola.')}
+                </p>
+                <div className="nhq-role-footer">
+                  <Link to="/shop" className="nhq-role-btn">
+                    <span>{t('landing.exploreCatalog', 'Explorar Catálogo')}</span>
+                    <FontAwesomeIcon icon={faArrowRight} />
+                  </Link>
                 </div>
               </div>
             </div>
@@ -1112,14 +893,20 @@ export default function LandingPage() {
       {/* ========================================================================= */}
       {/* 10. SEÇÃO MOBILE APP + GOOGLE PLAY & QR CODES (CORPORATE HIGH-TECH)       */}
       {/* ========================================================================= */}
-      <section className="py-5 bg-white border-top border-bottom position-relative overflow-hidden">
-        <div className="container py-4 position-relative" style={{ zIndex: 2 }}>
-          <div className="text-center mb-5">
-
-            <h2 className="display-4 fw-black text-dark mb-3" style={{ letterSpacing: '-1.5px', lineHeight: '1.15' }}>
-              {t('landing.onYourPhoneTitle', 'A nhiquela está no seu telemóvel.')}
+      <section className="nhq-mobile-section">
+        <div className="container position-relative" style={{ zIndex: 2 }}>
+          <div className="nhq-section-header">
+            <span className="nhq-eyebrow">
+              <span className="nhq-eyebrow-dot" />
+              <span>{t('landing.mobileEyebrow', 'Aplicações Móveis')}</span>
+            </span>
+            <h2 className="nhq-section-title">
+              {renderHighlightedBrand(
+                t('landing.onYourPhoneTitle', 'A nhiquela está no seu telemóvel.'),
+                'nhq-brand-gradient'
+              )}
             </h2>
-            <p className="lead text-secondary mx-auto mb-0" style={{ maxWidth: '750px', fontSize: '1.15rem', lineHeight: '1.65' }}>
+            <p className="nhq-section-subtitle">
               {t('landing.onYourPhoneSubtitle', 'Faça download da aplicação na Google Play Store ou escaneie o QR Code correspondente para acessar à experiência completa.')}
             </p>
           </div>
@@ -1127,172 +914,142 @@ export default function LandingPage() {
           <div className="row g-4 justify-content-center">
             {/* APP CLIENTE & MARKETPLACE */}
             <div className="col-12 col-md-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 text-center transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #FAF5FF 100%)',
-                  border: '1px solid rgba(127, 0, 255, 0.15)'
-                }}
-              >
-                <div className="card-body d-flex flex-column align-items-center p-2">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white mb-3 shadow-md"
-                    style={{
-                      width: '64px',
-                      height: '64px',
-                      background: 'linear-gradient(135deg, #7F00FF 0%, #9333EA 100%)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faShoppingBag} size="xl" />
-                  </div>
+              <div className="nhq-app-card nhq-app-card--purple">
+                <div className="nhq-app-icon">
+                  <FontAwesomeIcon icon={faShoppingBag} size="xl" />
+                </div>
+                <h4 className="nhq-app-title">{t('landing.clientMarketplace', 'Cliente & Mercado')}</h4>
+                <p className="nhq-app-desc">
+                  {t('landing.clientMarketplaceDesc', 'Compre produtos, solicite entregas, transporte e acompanhe o seu pedido ao vivo.')}
+                </p>
 
-                  <h4 className="fw-extrabold text-dark mb-2">{t('landing.clientMarketplace', 'Cliente & Mercado')}</h4>
-                  <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
-                    {t('landing.clientMarketplaceDesc', 'Compre produtos, solicite entregas, transporte e acompanhe o seu pedido ao vivo.')}
-                  </p>
-
-                  {/* QR CODE CONTAINER */}
-                  <div className="p-3 bg-white rounded-4 shadow-sm border mb-4 d-inline-block">
+                <div className="nhq-qr-box">
+                  <div className="nhq-qr-scanner">
+                    <span className="nhq-qr-corner nhq-qr-corner--tl" />
+                    <span className="nhq-qr-corner nhq-qr-corner--tr" />
+                    <span className="nhq-qr-corner nhq-qr-corner--bl" />
+                    <span className="nhq-qr-corner nhq-qr-corner--br" />
                     <img
                       src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelaa"
                       alt="QR Code App Cliente"
-                      className="img-fluid rounded-3"
-                      style={{ width: '140px', height: '140px' }}
+                      className="img-fluid rounded-2"
+                      style={{ width: '140px', height: '140px', display: 'block' }}
                     />
-                    <div className="mt-2 text-muted small fw-bold" style={{ fontSize: '11px' }}>
-                      <FontAwesomeIcon icon={faQrcode} className="me-1" /> {t('landing.pointCamera', 'Apontar Câmara')}
-                    </div>
                   </div>
-
-                  {/* GOOGLE PLAY & APP STORE BUTTONS */}
-                  <div className="w-100 d-flex flex-column gap-2 mt-auto">
-                    <a
-                      href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelaa"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-dark rounded-pill py-2.5 px-3 fw-bold small d-flex align-items-center justify-content-center gap-2 shadow-sm"
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
-                      </svg>
-                      <span>Google Play</span>
-                    </a>
+                  <div className="nhq-scan-pill">
+                    <FontAwesomeIcon icon={faQrcode} />
+                    <span>{t('landing.pointCamera', 'Apontar Câmara')}</span>
                   </div>
                 </div>
+
+                <a
+                  href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelaa"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="nhq-play-btn"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
+                  </svg>
+                  <div className="nhq-play-label">
+                    <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
+                    <span className="nhq-play-store">Google Play</span>
+                  </div>
+                </a>
               </div>
             </div>
 
             {/* APP FORNECEDOR / LOJA */}
             <div className="col-12 col-md-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 text-center transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #F0FDF4 100%)',
-                  border: '1px solid rgba(16, 185, 129, 0.15)'
-                }}
-              >
-                <div className="card-body d-flex flex-column align-items-center p-2">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white mb-3 shadow-md"
-                    style={{
-                      width: '64px',
-                      height: '64px',
-                      background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)'
-                    }}
-                  >
-                    <FontAwesomeIcon icon={faStore} size="xl" />
-                  </div>
+              <div className="nhq-app-card nhq-app-card--emerald">
+                <div className="nhq-app-icon">
+                  <FontAwesomeIcon icon={faStore} size="xl" />
+                </div>
+                <h4 className="nhq-app-title">{t('landing.supplier', 'Fornecedor')}</h4>
+                <p className="nhq-app-desc">
+                  {t('landing.supplierDesc', 'Gerencie a sua loja, aceite novos pedidos, controle stock e acompanhe relatórios.')}
+                </p>
 
-                  <h4 className="fw-extrabold text-dark mb-2">{t('landing.supplier', 'Fornecedor')}</h4>
-                  <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
-                    {t('landing.supplierDesc', 'Gerencie a sua loja, aceite novos pedidos, controle stock e acompanhe relatórios.')}
-                  </p>
-
-                  {/* QR CODE CONTAINER */}
-                  <div className="p-3 bg-white rounded-4 shadow-sm border mb-4 d-inline-block">
+                <div className="nhq-qr-box">
+                  <div className="nhq-qr-scanner">
+                    <span className="nhq-qr-corner nhq-qr-corner--tl" />
+                    <span className="nhq-qr-corner nhq-qr-corner--tr" />
+                    <span className="nhq-qr-corner nhq-qr-corner--bl" />
+                    <span className="nhq-qr-corner nhq-qr-corner--br" />
                     <img
                       src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelap"
                       alt="QR Code App Fornecedor"
-                      className="img-fluid rounded-3"
-                      style={{ width: '140px', height: '140px' }}
+                      className="img-fluid rounded-2"
+                      style={{ width: '140px', height: '140px', display: 'block' }}
                     />
-                    <div className="mt-2 text-muted small fw-bold" style={{ fontSize: '11px' }}>
-                      <FontAwesomeIcon icon={faQrcode} className="me-1" /> {t('landing.pointCamera', 'Apontar Câmara')}
-                    </div>
                   </div>
-
-                  {/* GOOGLE PLAY & APP STORE BUTTONS */}
-                  <div className="w-100 d-flex flex-column gap-2 mt-auto">
-                    <a
-                      href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelap"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-dark rounded-pill py-2.5 px-3 fw-bold small d-flex align-items-center justify-content-center gap-2 shadow-sm"
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
-                      </svg>
-                      <span>Google Play</span>
-                    </a>
+                  <div className="nhq-scan-pill">
+                    <FontAwesomeIcon icon={faQrcode} />
+                    <span>{t('landing.pointCamera', 'Apontar Câmara')}</span>
                   </div>
                 </div>
+
+                <a
+                  href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelap"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="nhq-play-btn"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
+                  </svg>
+                  <div className="nhq-play-label">
+                    <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
+                    <span className="nhq-play-store">Google Play</span>
+                  </div>
+                </a>
               </div>
             </div>
 
             {/* APP MOTORISTA / ESTAFETA */}
             <div className="col-12 col-md-4">
-              <div
-                className="card h-100 border-0 rounded-5 p-4 text-center transition-all position-relative shadow-sm"
-                style={{
-                  background: 'linear-gradient(180deg, #FFFFFF 0%, #EFF6FF 100%)',
-                  border: '1px solid rgba(37, 99, 235, 0.15)'
-                }}
-              >
-                <div className="card-body d-flex flex-column align-items-center p-2">
-                  <div
-                    className="rounded-4 d-flex align-items-center justify-content-center text-white mb-3 shadow-md"
-                    style={{
-                      width: '64px',
-                      height: '64px',
-                      background: 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)'
-                    }}
-                  >
-                    <SteeringWheelIcon size={32} color="#FFFFFF" />
-                  </div>
+              <div className="nhq-app-card nhq-app-card--blue">
+                <div className="nhq-app-icon">
+                  <SteeringWheelIcon size={30} color="#FFFFFF" />
+                </div>
+                <h4 className="nhq-app-title">{t('landing.driver', 'Motorista')}</h4>
+                <p className="nhq-app-desc">
+                  {t('landing.driverDesc', 'Receba solicitações de transporte, navegue via GPS e ganhe diretamente na sua carteira.')}
+                </p>
 
-                  <h4 className="fw-extrabold text-dark mb-2">{t('landing.driver', 'Motorista')}</h4>
-                  <p className="text-secondary small mb-4" style={{ lineHeight: '1.6' }}>
-                    {t('landing.driverDesc', 'Receba solicitações de transporte, navegue via GPS e ganhe diretamente na sua carteira.')}
-                  </p>
-
-                  {/* QR CODE CONTAINER */}
-                  <div className="p-3 bg-white rounded-4 shadow-sm border mb-4 d-inline-block">
+                <div className="nhq-qr-box">
+                  <div className="nhq-qr-scanner">
+                    <span className="nhq-qr-corner nhq-qr-corner--tl" />
+                    <span className="nhq-qr-corner nhq-qr-corner--tr" />
+                    <span className="nhq-qr-corner nhq-qr-corner--bl" />
+                    <span className="nhq-qr-corner nhq-qr-corner--br" />
                     <img
                       src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=https://play.google.com/store/apps/details?id=com.nhiquela.driver"
                       alt="QR Code App Motorista"
-                      className="img-fluid rounded-3"
-                      style={{ width: '140px', height: '140px' }}
+                      className="img-fluid rounded-2"
+                      style={{ width: '140px', height: '140px', display: 'block' }}
                     />
-                    <div className="mt-2 text-muted small fw-bold" style={{ fontSize: '11px' }}>
-                      <FontAwesomeIcon icon={faQrcode} className="me-1" /> {t('landing.pointCamera', 'Apontar Câmara')}
-                    </div>
                   </div>
-
-                  {/* GOOGLE PLAY & APP STORE BUTTONS */}
-                  <div className="w-100 d-flex flex-column gap-2 mt-auto">
-                    <a
-                      href="https://play.google.com/store/apps/details?id=com.nhiquela.driver"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-dark rounded-pill py-2.5 px-3 fw-bold small d-flex align-items-center justify-content-center gap-2 shadow-sm"
-                    >
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
-                      </svg>
-                      <span>Google Play</span>
-                    </a>
+                  <div className="nhq-scan-pill">
+                    <FontAwesomeIcon icon={faQrcode} />
+                    <span>{t('landing.pointCamera', 'Apontar Câmara')}</span>
                   </div>
                 </div>
+
+                <a
+                  href="https://play.google.com/store/apps/details?id=com.nhiquela.driver"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="nhq-play-btn"
+                >
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
+                  </svg>
+                  <div className="nhq-play-label">
+                    <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
+                    <span className="nhq-play-store">Google Play</span>
+                  </div>
+                </a>
               </div>
             </div>
           </div>
@@ -1300,130 +1057,125 @@ export default function LandingPage() {
       </section>
 
       {/* Secção CTA (Call to Action) Ultra Premium com Cor Principal Nhiquela */}
-      <div className="container py-4 my-4">
-        <section
-          style={{
-            position: 'relative',
-            borderRadius: '32px',
-            overflow: 'hidden',
-            background: 'linear-gradient(135deg, #7F00FF 0%, #6000C0 50%, #4A0099 100%)',
-            border: '1px solid rgba(255, 255, 255, 0.25)',
-            boxShadow: '0 25px 60px -15px rgba(127, 0, 255, 0.45), 0 0 35px rgba(127, 0, 255, 0.3)',
-            padding: '64px 32px',
-            color: '#FFFFFF'
-          }}
-        >
-          {/* Luzes ambiente decorativas de fundo */}
-          <div style={{ position: 'absolute', top: '-100px', right: '-100px', width: '400px', height: '400px', background: 'radial-gradient(circle, rgba(255, 255, 255, 0.25) 0%, rgba(0,0,0,0) 70%)', pointerEvents: 'none' }} />
-          <div style={{ position: 'absolute', bottom: '-100px', left: '-100px', width: '400px', height: '400px', background: 'radial-gradient(circle, rgba(127, 0, 255, 0.5) 0%, rgba(0,0,0,0) 70%)', pointerEvents: 'none' }} />
+      <section className="nhq-cta-wrapper">
+        <div className="container">
+          <div className="nhq-cta-banner">
+            <div className="nhq-cta-grid-overlay" />
 
-          <div className="position-relative text-center mx-auto" style={{ zIndex: 3, maxWidth: '820px' }}>
+            <div className="position-relative text-center mx-auto" style={{ zIndex: 3, maxWidth: '820px' }}>
+              <span className="nhq-eyebrow nhq-eyebrow--dark mb-3">
+                <span className="nhq-eyebrow-dot" />
+                <span>{t('landing.readyEyebrow', 'Comece Hoje Mesmo')}</span>
+              </span>
 
-            <h1 className="display-4 fw-extrabold text-white mb-4" style={{ letterSpacing: '-1.5px', lineHeight: '1.15' }}>
-              {t('landing.readyTitle', 'Pronto para experimentar a')} <span style={{ color: '#FFFFFF', textShadow: '0 4px 15px rgba(0,0,0,0.2)' }}>nhiquela?</span>
-            </h1>
+              <h2 className="nhq-cta-title">
+                {renderHighlightedBrand(
+                  t('landing.readyTitle', 'Pronto para experimentar a nhiquela?'),
+                  'nhq-brand-glow'
+                )}
+              </h2>
 
-            <p className="lead mb-5" style={{ color: '#F3E8FF', fontSize: '1.25rem', lineHeight: '1.6', maxWidth: '680px', margin: '0 auto' }}>
-              {t('landing.readySubtitle', 'A sua próxima entrega, o seu próximo serviço, o seu próximo cliente — tudo a começar agora.')}
-            </p>
+              <p className="nhq-cta-subtitle">
+                {t('landing.readySubtitle', 'A sua próxima entrega, o seu próximo serviço, o seu próximo cliente — tudo a começar agora.')}
+              </p>
 
-            <div className="d-flex flex-column flex-sm-row justify-content-center gap-3 align-items-center">
-              <Link
-                to="/shop"
-                className="btn bg-white text-primary-custom rounded-pill px-5 py-3 fw-extrabold shadow-lg fs-5 transition-all d-flex align-items-center justify-content-center gap-2"
-                style={{ minWidth: '260px', color: '#7F00FF' }}
-              >
-                Marketplace <FontAwesomeIcon icon={faArrowRight} />
-              </Link>
+              <div className="nhq-cta-actions">
+                <Link to="/shop" className="nhq-cta-primary-white">
+                  <span>{t('landing.marketplaceBtn', 'Marketplace')}</span>
+                  <FontAwesomeIcon icon={faArrowRight} />
+                </Link>
 
-              <Link
-                to="/signup?type=seller"
-                className="btn rounded-pill px-5 py-3 fw-bold fs-5 text-white transition-all d-flex align-items-center justify-content-center gap-2"
-                style={{
-                  backgroundColor: 'rgba(255, 255, 255, 0.18)',
-                  backdropFilter: 'blur(10px)',
-                  border: '1px solid rgba(255, 255, 255, 0.4)',
-                  minWidth: '240px'
-                }}
-              >
-                <FontAwesomeIcon icon={faStore} /> {t('landing.supplierBtn', 'Tornar-se Fornecedor')}
-              </Link>
+                <Link to="/signup?type=seller" className="nhq-cta-glass">
+                  <FontAwesomeIcon icon={faStore} />
+                  <span>{t('landing.supplierBtn', 'Tornar-se Fornecedor')}</span>
+                </Link>
+              </div>
             </div>
           </div>
-        </section>
-      </div>
+        </div>
+      </section>
 
       {/* FOOTER CORPORATIVO PREMIUM */}
-      <footer style={{ backgroundColor: '#0F172A', color: '#94A3B8', borderTop: '1px solid #1E293B', paddingTop: '64px', paddingBottom: '32px' }}>
+      <footer className="nhq-footer">
         <div className="container">
-          <div className="row g-4 mb-5">
+          <div className="row g-5">
             {/* Coluna 1: Branding & Missão */}
-            <div className="col-lg-3 col-md-6 mb-4 mb-lg-0">
-              <Link className="text-decoration-none" to="/">
-                <h3 className="m-0 text-white fw-extrabold mb-3" style={{ letterSpacing: '-1px' }}>
+            <div className="col-lg-3 col-md-6">
+              <Link className="text-decoration-none d-inline-block" to="/">
+                <h3 className="nhq-footer-brand">
                   nhiquela<span className="text-primary-custom">.</span>
                 </h3>
               </Link>
-              <p className="small text-slate-400 mb-4" style={{ color: '#94A3B8', lineHeight: '1.7', maxWidth: '320px' }}>
+              <p className="nhq-footer-tagline">
                 {t('landing.taglineFooter', 'Ecossistema tecnológico que conecta clientes, fornecedores e logística de cargas em todo o país.')}
               </p>
+              <div className="nhq-status-pill">
+                <span className="nhq-status-dot" />
+                <span>{t('landing.nationwideOps', 'Operação Nacional • Moçambique')}</span>
+              </div>
             </div>
 
             {/* Coluna 2: Plataforma & Serviços */}
-            <div className="col-lg-3 col-md-6 mb-4 mb-lg-0">
-              <h6 className="text-white fw-bold text-uppercase mb-3" style={{ letterSpacing: '1px', fontSize: '0.85rem' }}>
+            <div className="col-lg-3 col-md-6">
+              <h6 className="nhq-footer-heading">
                 {t('landing.platformWeb', 'Plataforma Web')}
               </h6>
-              <ul className="list-unstyled d-flex flex-column gap-2 small">
-                <li><Link to="/shop" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('nav.marketplace', 'Marketplace')}</Link></li>
-                <li><Link to="/shop" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('nav.cargas', 'Cargas Pesadas')}</Link></li>
-                <li><Link to="/shop" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('landing.portLogistics', 'Logística Portuária & Contentores')}</Link></li>
-                <li><Link to="/shop" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('landing.farmCropTransport', 'Escoamento Agrícola nas Machambas')}</Link></li>
+              <ul className="nhq-footer-links">
+                <li><Link to="/shop" className="nhq-footer-link">{t('nav.marketplace', 'Marketplace')}</Link></li>
+                <li><Link to="/shop" className="nhq-footer-link">{t('nav.cargas', 'Cargas Pesadas')}</Link></li>
+                <li><Link to="/shop" className="nhq-footer-link">{t('landing.portLogistics', 'Logística Portuária & Contentores')}</Link></li>
+                <li><Link to="/shop" className="nhq-footer-link">{t('landing.farmCropTransport', 'Escoamento Agrícola nas Machambas')}</Link></li>
               </ul>
             </div>
 
             {/* Coluna 3: Parceiros & Apps */}
-            <div className="col-lg-3 col-md-6 mb-4 mb-lg-0">
-              <h6 className="text-white fw-bold text-uppercase mb-3" style={{ letterSpacing: '1px', fontSize: '0.85rem' }}>
+            <div className="col-lg-3 col-md-6">
+              <h6 className="nhq-footer-heading">
                 {t('landing.opportunitiesApps', 'Oportunidades & Apps')}
               </h6>
-              <ul className="list-unstyled d-flex flex-column gap-2 small">
-                <li><Link to="/signup?type=seller" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('landing.registerStore', 'Cadastrar Loja / Fornecedor')}</Link></li>
-                <li><Link to="/signup?type=driver" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('landing.becomePartnerDriver', 'Seja um Motorista Parceiro')}</Link></li>
-                <li><Link to="/login" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('nav.supplierPortal', 'Portal Fornecedor')}</Link></li>
-                <li><Link to="/login" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>{t('login.driverApp', 'App Motorista')}</Link></li>
+              <ul className="nhq-footer-links">
+                <li><Link to="/signup?type=seller" className="nhq-footer-link">{t('landing.registerStore', 'Cadastrar Loja / Fornecedor')}</Link></li>
+                <li><Link to="/signup?type=driver" className="nhq-footer-link">{t('landing.becomePartnerDriver', 'Seja um Motorista Parceiro')}</Link></li>
+                <li><Link to="/login" className="nhq-footer-link">{t('nav.supplierPortal', 'Portal Fornecedor')}</Link></li>
+                <li><Link to="/login" className="nhq-footer-link">{t('login.driverApp', 'App Motorista')}</Link></li>
               </ul>
             </div>
 
             {/* Coluna 4: Contactos & Sede */}
             <div className="col-lg-3 col-md-6">
-              <h6 className="text-white fw-bold text-uppercase mb-3" style={{ letterSpacing: '1px', fontSize: '0.85rem' }}>
+              <h6 className="nhq-footer-heading">
                 {t('footer.contactHeader', 'Contactos & Sede')}
               </h6>
-              <ul className="list-unstyled d-flex flex-column gap-2.5 small mb-0">
-                <li className="d-flex align-items-start gap-2" style={{ color: '#94A3B8' }}>
-                  <FontAwesomeIcon icon={faPhone} className="mt-1 text-primary-custom" style={{ fontSize: '0.85rem' }} />
+              <ul className="nhq-contact-list">
+                <li className="nhq-contact-item">
+                  <span className="nhq-contact-icon">
+                    <FontAwesomeIcon icon={faPhone} />
+                  </span>
                   <div>
-                    <span className="d-block text-white fw-semibold" style={{ fontSize: '0.8rem' }}>{t('footer.callsWhatsapp', 'Chamadas & WhatsApp')}:</span>
-                    <a href="tel:+258853600036" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>
+                    <span className="nhq-contact-label">{t('footer.callsWhatsapp', 'Chamadas & WhatsApp')}:</span>
+                    <a href="tel:+258853600036" className="nhq-contact-value">
                       853600036
                     </a>
                   </div>
                 </li>
-                <li className="d-flex align-items-start gap-2" style={{ color: '#94A3B8' }}>
-                  <FontAwesomeIcon icon={faEnvelope} className="mt-1 text-primary-custom" style={{ fontSize: '0.85rem' }} />
+                <li className="nhq-contact-item">
+                  <span className="nhq-contact-icon">
+                    <FontAwesomeIcon icon={faEnvelope} />
+                  </span>
                   <div>
-                    <span className="d-block text-white fw-semibold" style={{ fontSize: '0.8rem' }}>{t('footer.email', 'E-mail')}:</span>
-                    <a href="mailto:nhiquelaservicos@gmail.com" className="text-slate-400 text-decoration-none hover-text-white" style={{ color: '#94A3B8' }}>
+                    <span className="nhq-contact-label">{t('footer.email', 'E-mail')}:</span>
+                    <a href="mailto:nhiquelaservicos@gmail.com" className="nhq-contact-value">
                       nhiquelaservicos@gmail.com
                     </a>
                   </div>
                 </li>
-                <li className="d-flex align-items-start gap-2" style={{ color: '#94A3B8' }}>
-                  <FontAwesomeIcon icon={faMapMarkerAlt} className="mt-1 text-primary-custom" style={{ fontSize: '0.85rem' }} />
+                <li className="nhq-contact-item">
+                  <span className="nhq-contact-icon">
+                    <FontAwesomeIcon icon={faMapMarkerAlt} />
+                  </span>
                   <div>
-                    <span className="d-block text-white fw-semibold" style={{ fontSize: '0.8rem' }}>{t('footer.location', 'Localização')}:</span>
-                    <span style={{ color: '#94A3B8', lineHeight: '1.4' }}>
+                    <span className="nhq-contact-label">{t('footer.location', 'Localização')}:</span>
+                    <span className="nhq-contact-value">
                       Paulo Samuel Kankhomba, Bairro da Sommershield, KaMpfumo, Maputo
                     </span>
                   </div>
@@ -1432,10 +1184,8 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <hr style={{ borderColor: '#1E293B', margin: '32px 0' }} />
-
           {/* Copyright Bottom Bar */}
-          <div className="d-flex flex-column flex-sm-row justify-content-between align-items-center gap-3 small text-slate-500" style={{ color: '#64748B' }}>
+          <div className="nhq-footer-bottom">
             <span>{t('footer.rights', 'Todos os direitos reservados @2026 nhiquela.')}</span>
             <span>{t('footer.developedBy', 'Desenvolvido por Nhiquela Serviços e Consultoria')}</span>
           </div>

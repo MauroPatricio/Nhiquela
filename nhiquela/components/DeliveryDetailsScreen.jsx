@@ -30,6 +30,7 @@ import { useNavigation } from '@react-navigation/native';
 import debounce from 'lodash.debounce';
 import api from '../hooks/createConnectionApi';
 import { LinearGradient } from 'expo-linear-gradient';
+import MapView, { Marker } from 'react-native-maps';
 
 const DeliveryDetailsScreen = () => {
   const dispatch = useDispatch();
@@ -256,52 +257,74 @@ const DeliveryDetailsScreen = () => {
   // --- Location ---
   useEffect(() => {
     let locationSubscription;
+    let isMounted = true;
 
     const startLocationTracking = async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setPermissionDenied(true);
-        setLoadingLocation(false);
-        Alert.alert(
-          'Permissão necessária',
-          'Para continuar, precisamos da sua localização ou que a insira manualmente.'
-        );
-        return;
-      }
-
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
-      setLoadingLocation(false);
-
-      // Automatically reverse geocode to fetch current street address
       try {
-        const geocode = await Location.reverseGeocodeAsync({
-          latitude: loc.coords.latitude,
-          longitude: loc.coords.longitude,
-        });
-        if (geocode && geocode.length > 0) {
-          const item = geocode[0];
-          const street = item.street || item.name || item.district || '';
-          const subregion = item.subregion || item.city || '';
-          const formatted = [street, subregion].filter(Boolean).join(', ');
-          if (formatted) {
-            setAddress(formatted);
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          if (isMounted) {
+            setPermissionDenied(true);
+            setUserLocation((prev) => prev || { latitude: -25.9692, longitude: 32.5732 });
           }
+          if (Platform.OS !== 'web') {
+            Alert.alert(
+              'Permissão necessária',
+              'Ajuste o pino no mapa ou insira o seu endereço manualmente para continuar.'
+            );
+          }
+          return;
         }
-      } catch (e) {
-        console.log('Error reverse geocoding on init:', e.message);
-      }
 
-      locationSubscription = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Balanced, timeInterval: 10000, distanceInterval: 50 },
-        (loc) => {
+        const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (isMounted && loc?.coords) {
           setUserLocation({ latitude: loc.coords.latitude, longitude: loc.coords.longitude });
         }
-      );
+
+        if (Platform.OS !== 'web' && loc?.coords) {
+          try {
+            const geocode = await Location.reverseGeocodeAsync({
+              latitude: loc.coords.latitude,
+              longitude: loc.coords.longitude,
+            });
+            if (isMounted && geocode && geocode.length > 0) {
+              const item = geocode[0];
+              const street = item.street || item.name || item.district || '';
+              const subregion = item.subregion || item.city || '';
+              const formatted = [street, subregion].filter(Boolean).join(', ');
+              if (formatted) setAddress(formatted);
+            }
+          } catch (e) {
+            console.log('Error reverse geocoding on init:', e.message);
+          }
+        }
+
+        if (Platform.OS !== 'web') {
+          locationSubscription = await Location.watchPositionAsync(
+            { accuracy: Location.Accuracy.Balanced, timeInterval: 10000, distanceInterval: 50 },
+            (nextLoc) => {
+              if (isMounted && nextLoc?.coords) {
+                setUserLocation({ latitude: nextLoc.coords.latitude, longitude: nextLoc.coords.longitude });
+              }
+            }
+          );
+        }
+      } catch (err) {
+        console.warn('Erro ao obter localização:', err?.message || err);
+        if (isMounted) {
+          setPermissionDenied(true);
+          setUserLocation((prev) => prev || { latitude: -25.9692, longitude: 32.5732 });
+        }
+      } finally {
+        if (isMounted) setLoadingLocation(false);
+      }
     };
 
     startLocationTracking();
-    return () => locationSubscription?.remove();
+    return () => {
+      isMounted = false;
+      locationSubscription?.remove?.();
+    };
   }, []);
 
   // --- Manual Location ---
@@ -395,6 +418,7 @@ const DeliveryDetailsScreen = () => {
       deliveryPrice: hasDigitalItems ? 0 : (isUserWantDelivery ? distanceToPay : 0),
       distanceKm: hasDigitalItems ? 0 : (isUserWantDelivery ? distance : 0),
       totalToPay,
+      userLocation: userLocation ? { lat: userLocation.latitude, lng: userLocation.longitude, latitude: userLocation.latitude, longitude: userLocation.longitude } : null,
     });
   }, [isUserWantDelivery, userLocation, sellerObj, navigation, selectedVehicle, distanceToPay, distance, totalToPay, hasDigitalItems]);
 
@@ -575,6 +599,44 @@ const DeliveryDetailsScreen = () => {
 
                     {/* Input Address Card */}
                     <View style={styles.sectionHeaderRow}>
+                      <Text style={styles.sectionTitle}>Localização no Mapa</Text>
+                    </View>
+                    <View style={{ height: 220, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 14 }}>
+                      <MapView
+                        style={{ flex: 1, height: 220, width: '100%' }}
+                        initialRegion={{
+                          latitude: userLocation?.latitude || -25.9692,
+                          longitude: userLocation?.longitude || 32.5732,
+                          latitudeDelta: 0.03,
+                          longitudeDelta: 0.03,
+                        }}
+                        region={userLocation ? {
+                          latitude: userLocation.latitude,
+                          longitude: userLocation.longitude,
+                          latitudeDelta: 0.02,
+                          longitudeDelta: 0.02,
+                        } : undefined}
+                        onPress={(e) => {
+                          const coord = e?.nativeEvent?.coordinate;
+                          if (coord) setUserLocation({ latitude: coord.latitude, longitude: coord.longitude });
+                        }}
+                      >
+                        {userLocation && (
+                          <Marker
+                            coordinate={userLocation}
+                            title="Local de Entrega"
+                            draggable
+                            pinColor="#7F00FF"
+                            onDragEnd={(e) => {
+                              const coord = e?.nativeEvent?.coordinate;
+                              if (coord) setUserLocation({ latitude: coord.latitude, longitude: coord.longitude });
+                            }}
+                          />
+                        )}
+                      </MapView>
+                    </View>
+
+                    <View style={styles.sectionHeaderRow}>
                       <Text style={styles.sectionTitle}>Endereço Completo</Text>
                     </View>
                     <View style={styles.addressInputCard}>
@@ -586,7 +648,7 @@ const DeliveryDetailsScreen = () => {
                         multiline
                         value={address}
                         onChangeText={setAddress}
-                        editable={!loadingLocation}
+                        editable={true}
                       />
                     </View>
                   </>

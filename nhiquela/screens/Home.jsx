@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 // screens/Home.js (versão otimizada)
 import api from '../hooks/createConnectionApi';
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, RefreshControl, ActivityIndicator, FlatList, Linking, Dimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, RefreshControl, ActivityIndicator, FlatList, Linking, Dimensions, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from "@expo/vector-icons";
 import SellersView from '../components/SellersView';
@@ -31,13 +31,15 @@ const isDev = process.env.NODE_ENV !== 'production';
 const SOCKET_URL = typeof api === 'string' ? api : (api.defaults?.baseURL?.replace('/api', '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com'));
 const socket = io(`${SOCKET_URL}`, { transports: ['websocket'] });
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
-});
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    }),
+  });
+}
 
 // Componente memoizado para item de produto
 const ProductItem = React.memo(({ item, onPress, userLocation }) => {
@@ -80,16 +82,16 @@ const ProductItem = React.memo(({ item, onPress, userLocation }) => {
         <Text style={[styles.productName, { fontSize: 11, color: '#6B7280', marginTop: 2, marginBottom: 4 }]} numberOfLines={1}>
           <Ionicons name="storefront-outline" size={10} /> {item.seller?.name || 'Fornecedor N/A'}
         </Text>
-        <Text style={styles.productPrice}>
-        {item.discount > 0 ? (
+        {item.onSale && item.discount > 0 ? (
           <View style={styles.discountContainer}>
-            <Text style={styles.originalPrice}>{item.price} MT</Text>
-            <Text style={styles.discountPrice}>{item.discount} MT</Text>
+            <Text style={styles.originalPrice}>{item.price + item.discount} MT</Text>
+            <Text style={styles.discountPrice}>{item.price} MT</Text>
           </View>
         ) : (
-          `${item.price} MT`
+          <Text style={styles.productPrice}>
+            {`${item.price} MT`}{item.unit ? ` /${item.unit}` : ''}
+          </Text>
         )}
-      </Text>
       <Text style={[styles.productName, { fontSize: 11, color: '#9CA3AF', marginTop: 2 }]} numberOfLines={1}>
         <Ionicons name="location-outline" size={10} />{distanceText || ' Distância N/A'}
       </Text>
@@ -153,16 +155,16 @@ const ProductRow = React.memo(({ item, onPress, userLocation }) => {
       </View>
       <View style={styles.productInfo}>
         <Text style={styles.productBrand} numberOfLines={1}>{item.nome || item.name}</Text>
-        <Text style={styles.productPrice}>
-          {item.discount > 0 ? (
-            <View style={styles.rowDiscountContainer}>
-              <Text style={styles.rowOriginalPrice}>{item.price} MT</Text>
-              <Text style={styles.rowDiscountPrice}>{item.discount} MT</Text>
-            </View>
-          ) : (
-            `${item.price} MT`
-          )}
-        </Text>
+        {item.onSale && item.discount > 0 ? (
+          <View style={styles.rowDiscountContainer}>
+            <Text style={styles.rowOriginalPrice}>{item.price + item.discount} MT</Text>
+            <Text style={styles.rowDiscountPrice}>{item.price} MT</Text>
+          </View>
+        ) : (
+          <Text style={styles.productPrice}>
+            {`${item.price} MT`}{item.unit ? ` /${item.unit}` : ''}
+          </Text>
+        )}
         
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
           <Ionicons name="storefront-outline" size={12} color="#7F00FF" />
@@ -649,15 +651,15 @@ responseListener.remove();
     }
   };
 
-  // Debounce para evitar muitas chamadas durante scroll
-  const debouncedLoadMore = useDebounce(loadMoreProducts, 300);
-
-  const loadMoreProducts = () => {
+  const loadMoreProducts = useCallback(() => {
     if (!selectedCategory || loadingMoreProducts || loadingCatProducts) return;
     if (catPage < catTotalPages) {
       loadCategoryProducts(selectedCategory._id, catPage + 1, true);
     }
-  };
+  }, [selectedCategory, loadingMoreProducts, loadingCatProducts, catPage, catTotalPages]);
+
+  // Debounce para evitar muitas chamadas durante scroll
+  const debouncedLoadMore = useDebounce(loadMoreProducts, 300);
 
   // Função para renderizar o footer da lista com loading
   const renderFooter = () => {

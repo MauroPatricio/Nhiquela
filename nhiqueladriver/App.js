@@ -27,23 +27,25 @@ import FlashMessage from "react-native-flash-message";
 import api from "./src/api/apiConfig";
 import "./src/services/LocationService"; // Define as tarefas de background no escopo global
 import websocketService from "./src/services/websocketService";
+import PwaMobileShell from "./src/components/PwaMobileShell";
 // 🔗 Referência global de navegação
 export const navigationRef = createNavigationContainerRef();
 
 // ⚙️ Configuração de comportamento das notificações
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+if (Platform.OS !== "web") {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 // 🔔 Função para registrar o token do dispositivo
 async function registerForPushNotificationsAsync() {
-  if (!Device.isDevice) {
-    Alert.alert("As notificações push só funcionam em dispositivos físicos.");
+  if (Platform.OS === "web" || !Device.isDevice) {
     return null;
   }
 
@@ -135,72 +137,70 @@ function AppContent() {
       }
     };
 
-    if (isAuthenticated && user) {
-      registerToken();
+    if (Platform.OS !== "web") {
+      if (isAuthenticated && user) {
+        registerToken();
+      }
+
+      // Listener para notificações em foreground
+      notificationListener.current = Notifications.addNotificationReceivedListener(
+        (notification) => {
+          console.log("📩 Notificação recebida:", notification);
+
+          const title = notification.request.content.title || "Nova Notificação";
+          const body = notification.request.content.body || "";
+
+          // Vibrar e exibir Toast
+          Vibration.vibrate(500);
+          Toast.show({
+            type: "info",
+            text1: title,
+            text2: body,
+            position: "top",
+            visibilityTime: 4000,
+          });
+        }
+      );
+
+      // 🎯 Listener para clique/interação na notificação
+      responseListener.current = Notifications.addNotificationResponseReceivedListener(
+        (response) => {
+          console.log("👉 Usuário interagiu com a notificação:", response);
+          const data = response.notification.request.content.data;
+          const actionIdentifier = response.actionIdentifier;
+
+          // Se clicou no botão "Aceitar Viagem" da notificação
+          if (actionIdentifier === 'accept' && data?.orderId) {
+            console.log('✅ Motorista clicou no botão Aceitar Viagem da notificação!');
+            if (navigationRef.isReady()) {
+              navigationRef.navigate("MainTabs", {
+                screen: "Home",
+                params: { orderId: data.orderId, autoAccept: true }
+              });
+            }
+          }
+          // Se clicou no botão "Rejeitar"
+          else if (actionIdentifier === 'reject' && data?.orderId) {
+            console.log('❌ Motorista rejeitou a viagem a partir da notificação.');
+            if (navigationRef.isReady()) {
+               navigationRef.navigate("MainTabs", {
+                screen: "Home",
+                params: { orderId: data.orderId, autoReject: true }
+              });
+            }
+          }
+          // Clique normal na notificação (abrir app)
+          else {
+            if (navigationRef.isReady() && data?.orderId) {
+              navigationRef.navigate("MainTabs", {
+                screen: "Home",
+                params: { orderId: data.orderId }
+              });
+            }
+          }
+        }
+      );
     }
-
-    // Listener para notificações em foreground
-    notificationListener.current = Notifications.addNotificationReceivedListener(
-      (notification) => {
-        console.log("📩 Notificação recebida:", notification);
-
-        const title = notification.request.content.title || "Nova Notificação";
-        const body = notification.request.content.body || "";
-
-        // Vibrar e exibir Toast
-        Vibration.vibrate(500);
-        Toast.show({
-          type: "info",
-          text1: title,
-          text2: body,
-          position: "top",
-          visibilityTime: 4000,
-        });
-      }
-    );
-
-    // 🎯 Listener para clique/interação na notificação
-    responseListener.current = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
-        console.log("👉 Usuário interagiu com a notificação:", response);
-        const data = response.notification.request.content.data;
-        const actionIdentifier = response.actionIdentifier;
-
-        // Se clicou no botão "Aceitar Viagem" da notificação
-        if (actionIdentifier === 'accept' && data?.orderId) {
-          console.log('✅ Motorista clicou no botão Aceitar Viagem da notificação!');
-          // O fluxo de navegação ou chamada da API deve acontecer aqui.
-          // Como não conseguimos chamar o hook `useTrip` diretamente do App.js,
-          // passamos o parâmetro para a Home para que ela faça o accept automático.
-          if (navigationRef.isReady()) {
-            navigationRef.navigate("MainTabs", {
-              screen: "Home",
-              params: { orderId: data.orderId, autoAccept: true }
-            });
-          }
-        } 
-        // Se clicou no botão "Rejeitar"
-        else if (actionIdentifier === 'reject' && data?.orderId) {
-          console.log('❌ Motorista rejeitou a viagem a partir da notificação.');
-          if (navigationRef.isReady()) {
-             // Opcional: Avisar a Home para limpar a viagem ou disparar a API de ignorar
-             navigationRef.navigate("MainTabs", {
-              screen: "Home",
-              params: { orderId: data.orderId, autoReject: true }
-            });
-          }
-        }
-        // Clique normal na notificação (abrir app)
-        else {
-          if (navigationRef.isReady() && data?.orderId) {
-            navigationRef.navigate("MainTabs", {
-              screen: "Home",
-              params: { orderId: data.orderId }
-            });
-          }
-        }
-      }
-    );
 
     // 🔥 OUVINTE GLOBAL DO WEBSOCKET PARA REDIRECIONAR EM NOVOS PEDIDOS
     const handleGlobalNewOrder = (data) => {
@@ -262,7 +262,10 @@ function AppContent() {
     return false;
   };
 
-  const forceUpdate = appConfig && isVersionObsolete(currentVersion, appConfig.minAppVersionDriver);
+  const forceUpdate =
+    Platform.OS !== "web" &&
+    appConfig &&
+    isVersionObsolete(currentVersion, appConfig.minAppVersionDriver);
   const inMaintenance = appConfig && appConfig.isMaintenanceModeDriver;
 
   if (loading || configLoading) {
@@ -322,25 +325,30 @@ function AppContent() {
 // 🧭 App Principal
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <NavigationContainer 
-        ref={navigationRef}
-        linking={{
-          prefixes: ['nhiqueladriver://'],
-          config: {
-            screens: {
-              OrderDetailsScreen: 'order/:orderId'
+    <PwaMobileShell appName="Nhiquela Driver" subtitle="Adicione o Nhiquela Driver ao Ecrã Inicial do seu iPhone">
+      <SafeAreaProvider>
+        <NavigationContainer 
+          ref={navigationRef}
+          linking={{
+            prefixes: [
+              'nhiqueladriver://',
+              ...(Platform.OS === 'web' && typeof window !== 'undefined' ? [window.location.origin] : []),
+            ],
+            config: {
+              screens: {
+                OrderDetailsScreen: 'order/:orderId'
+              }
             }
-          }
-        }}
-      >
-        <LoadingProvider>
-          <AuthProvider>
-            <AppContent />
-          </AuthProvider>
-        </LoadingProvider>
-      </NavigationContainer>
-    </SafeAreaProvider>
+          }}
+        >
+          <LoadingProvider>
+            <AuthProvider>
+              <AppContent />
+            </AuthProvider>
+          </LoadingProvider>
+        </NavigationContainer>
+      </SafeAreaProvider>
+    </PwaMobileShell>
   );
 }
 

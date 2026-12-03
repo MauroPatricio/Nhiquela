@@ -3,8 +3,49 @@ import { isAdmin, isAuth } from '../utils.js';
 import expressAsyncHandler from 'express-async-handler';
 import Category from '../models/CategoryModel.js';
 import Product from '../models/ProductModel.js';
+import { agriculturalCategories } from '../seeds/agriculturalCategories.js';
 
 const categoryRouter = express.Router();
+
+// Rota para semear/sincronizar categorias agrícolas sem apagar as existentes
+categoryRouter.post(
+  '/seed-agricultural',
+  expressAsyncHandler(async (req, res) => {
+    try {
+      let created = 0;
+      let updated = 0;
+      for (const catData of agriculturalCategories) {
+        const existing = await Category.findOne({
+          $or: [
+            { nome: new RegExp(`^${catData.nome}$`, 'i') },
+            { name: new RegExp(`^${catData.name}$`, 'i') }
+          ]
+        });
+
+        if (!existing) {
+          await Category.create(catData);
+          created++;
+        } else {
+          // Atualiza imagem e descrição se estiverem vazios
+          if (!existing.image && catData.image) existing.image = catData.image;
+          if (!existing.img && catData.image) existing.img = catData.image;
+          if (!existing.description && catData.description) existing.description = catData.description;
+          existing.isActive = true;
+          await existing.save();
+          updated++;
+        }
+      }
+      res.status(200).send({
+        message: 'Categorias agrícolas sincronizadas com sucesso',
+        created,
+        updated,
+        total: agriculturalCategories.length
+      });
+    } catch (err) {
+      res.status(500).send({ message: 'Erro ao sincronizar categorias agrícolas', error: err.message });
+    }
+  })
+);
 
 // All Categories
 categoryRouter.get(

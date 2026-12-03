@@ -4,9 +4,10 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { 
   faArrowLeft, faMapMarkerAlt, faCreditCard, faStore, 
   faCheckCircle, faMoneyBillWave, faPhoneAlt, faUser, faLock, faSignInAlt, faUserPlus,
-  faUpload, faSpinner, faImage, faCopy, faBank, faMobileAlt, faTimesCircle, faEnvelope
+  faUpload, faSpinner, faImage, faCopy, faBank, faMobileAlt, faTimesCircle, faEnvelope, faShoppingCart
 } from '@fortawesome/free-solid-svg-icons';
 import { SteeringWheelIcon } from '../components/common/CustomIcons';
+import LeafletLocationPicker from '../components/LeafletLocationPicker';
 import { toast } from 'react-toastify';
 import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
@@ -226,17 +227,31 @@ export default function CheckoutScreen() {
         _id: item._id,
         product: item._id,
         name: item.name,
-        quantity: item.quantity || 1,
-        price: item.price,
+        quantity: Number(item.quantity || 1),
+        price: Number(item.price || 0),
         image: item.image || (item.images && item.images[0]?.url) || '',
         seller: item.seller?._id || item.seller,
         onSale: item.onSale,
         discount: item.discount,
         priceFromSeller: item.priceFromSeller,
-        sellerEarningsAfterDiscount: item.sellerEarningsAfterDiscount
+        sellerEarningsAfterDiscount: item.sellerEarningsAfterDiscount,
+        unit: item.packagingOption?.unit || item.unit || 'kg',
+        isAgricultural: Boolean(item.isAgricultural || item.packagingOption),
+        packagingOption: item.packagingOption ? {
+          name: item.packagingOption.name,
+          unit: item.packagingOption.unit || item.unit || 'kg',
+          weightKg: item.packagingOption.weightKg,
+          price: Number(item.packagingOption.price || item.price || 0)
+        } : undefined
       }));
 
       const sellerId = orderItems[0]?.seller || null;
+      const sellerObj = sellerData?.seller || sellerData || {};
+      const originAddress = sellerObj?.address || sellerObj?.name || 'Fornecedor';
+      const originLat = Number(sellerObj?.latitude || sellerObj?.lat || sellerData?.location?.lat || 0);
+      const originLng = Number(sellerObj?.longitude || sellerObj?.lng || sellerData?.location?.lng || 0);
+      const destLat = hasDigitalItems || !isUserWantDelivery ? 0 : Number(userLocation?.lat || 0);
+      const destLng = hasDigitalItems || !isUserWantDelivery ? 0 : Number(userLocation?.lng || 0);
 
       const finalAddress = hasDigitalItems
         ? `Envio Digital (E-mail: ${digitalRecipientEmail || userInfo?.email})`
@@ -250,10 +265,17 @@ export default function CheckoutScreen() {
           address: finalAddress,
           phoneNumber: String(phoneNumber || userInfo?.phoneNumber || ''),
           email: digitalRecipientEmail || userInfo?.email || '',
-          alternativePhoneNumber: ''
+          alternativePhoneNumber: '',
+          lat: destLat,
+          lng: destLng
         },
+        origin: originAddress,
+        destination: finalAddress,
+        originDetails: { address: originAddress, lat: originLat, lng: originLng },
+        destinationDetails: { address: finalAddress, lat: destLat, lng: destLng },
         digitalRecipientEmail: hasDigitalItems ? (digitalRecipientEmail || userInfo?.email) : undefined,
         userLocation: (hasDigitalItems || !userLocation) ? null : { lat: userLocation.lat, lng: userLocation.lng },
+        paymentProof: proofUrl || undefined,
         paymentProofUrl: proofUrl || undefined,
         seller: sellerId,
         isUserWantDelivery: hasDigitalItems ? false : isUserWantDelivery,
@@ -600,22 +622,52 @@ export default function CheckoutScreen() {
                     <small className="text-muted">Os códigos/licenças e instruções serão enviados para este endereço de e-mail.</small>
                   </div>
                 ) : isUserWantDelivery && (
-                  <div className="mb-3">
-                    <label className="form-label fw-bold small text-muted">Endereço Completo</label>
-                    <div className="input-group">
-                      <span className="input-group-text bg-light"><FontAwesomeIcon icon={faMapMarkerAlt} className="text-primary-custom" /></span>
-                      <textarea 
-                        className="form-control" 
-                        rows="2"
-                        value={address} 
-                        onChange={(e) => setAddress(e.target.value)} 
-                        placeholder="Rua, Prédio, Bairro, Cidade..."
+                  <>
+                    <div className="mb-3">
+                      <label className="form-label fw-bold small text-muted">Localização no Mapa (clique ou arraste o pino)</label>
+                      <LeafletLocationPicker
+                        value={userLocation}
+                        onChange={(coords) => {
+                          setUserLocation(coords);
+                          setLocationStatus('granted');
+                        }}
+                        height="220px"
                       />
                     </div>
-                  </div>
+                    <div className="mb-3">
+                      <label className="form-label fw-bold small text-muted">Endereço Completo</label>
+                      <div className="input-group">
+                        <span className="input-group-text bg-light"><FontAwesomeIcon icon={faMapMarkerAlt} className="text-primary-custom" /></span>
+                        <textarea 
+                          className="form-control" 
+                          rows="2"
+                          value={address} 
+                          onChange={(e) => setAddress(e.target.value)} 
+                          placeholder="Rua, Prédio, Bairro, Cidade..."
+                        />
+                      </div>
+                    </div>
+                  </>
                 )}
 
-                <button className="btn bg-primary-custom text-white px-4 py-2 rounded-pill fw-bold" onClick={() => setStep(2)}>
+                <button
+                  className="btn bg-primary-custom text-white px-4 py-2 rounded-pill fw-bold"
+                  onClick={() => {
+                    if (!String(phoneNumber || '').trim()) {
+                      toast.error('Por favor, indique o número de telemóvel para contacto.');
+                      return;
+                    }
+                    if (!hasDigitalItems && isUserWantDelivery && !String(address || '').trim()) {
+                      toast.error('Por favor, indique o endereço de entrega.');
+                      return;
+                    }
+                    if (hasDigitalItems && !String(digitalRecipientEmail || userInfo?.email || '').trim()) {
+                      toast.error('Por favor, indique o e-mail para recebimento digital.');
+                      return;
+                    }
+                    setStep(2);
+                  }}
+                >
                   Continuar para Pagamento
                 </button>
               </div>

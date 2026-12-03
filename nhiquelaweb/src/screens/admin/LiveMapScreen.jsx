@@ -119,7 +119,7 @@ export default function LiveMapScreen() {
                   forceOffline(driver._id);
                 }}
                 icon={{
-                  url: driver.status === 'Em Entrega' ? 'http://maps.google.com/mapfiles/ms/icons/blue-dot.png' : 'http://maps.google.com/mapfiles/ms/icons/green-dot.png',
+                  url: driver.status === 'Em Entrega' ? 'https://maps.google.com/mapfiles/ms/icons/blue-dot.png' : 'https://maps.google.com/mapfiles/ms/icons/green-dot.png',
                 }}
                 title={`${driver.name} - ${driver.status} (Clique para opções)`}
               />

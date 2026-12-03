@@ -13,6 +13,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { API_BASE_URL } from '../api/apiConfig';
 import websocketService from "../services/websocketService";
+import { showAlert, showConfirm } from '../utils/webCompat';
 
 // 🔥 LOCALIZAÇÃO FALLBACK (caso não consiga obter a real)
 const FALLBACK_LOCATION = {
@@ -380,7 +381,8 @@ export default function MapScreen({ route, navigation }: any) {
           accuracy: Location.Accuracy.High
         });
 
-        await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/orders/${trip.id}/deliveryman-location`, {
+        const normalizedApiBase = API_BASE_URL.replace(/\/$/, '');
+        await fetch(`${normalizedApiBase}/orders/${trip.id}/deliveryman-location`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -453,32 +455,26 @@ export default function MapScreen({ route, navigation }: any) {
   };
 
   const handleNoShow = () => {
-    Alert.alert(
+    showConfirm(
       "Confirmar Cancelamento",
       "Tem certeza de que o cliente não compareceu? A viagem será cancelada.",
-      [
-        { text: "Não", style: "cancel" },
-        { 
-          text: "Sim", 
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const tripId = tripData?.id || tripData?._id;
-              if (tripId) {
-                const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
-                await cancelNoShowOrder(tripId, isRequestService);
-              }
-              await AsyncStorage.removeItem("acceptedTrip");
-              setTripData(null);
-              Alert.alert("Sucesso", "Viagem cancelada por não comparecimento.");
-              navigation.navigate('Home');
-            } catch (error) {
-              console.error("Erro ao cancelar:", error);
-              Alert.alert("Erro", "Não foi possível cancelar a viagem.");
-            }
+      async () => {
+        try {
+          const tripId = tripData?.id || tripData?._id;
+          if (tripId) {
+            const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
+            await cancelNoShowOrder(tripId, isRequestService);
           }
+          await AsyncStorage.removeItem("acceptedTrip");
+          setTripData(null);
+          showAlert("Sucesso", "Viagem cancelada por não comparecimento.");
+          navigation.navigate('Home');
+        } catch (error) {
+          console.error("Erro ao cancelar:", error);
+          showAlert("Erro", "Não foi possível cancelar a viagem.");
         }
-      ]
+      },
+      "Sim"
     );
   };
 
@@ -556,56 +552,49 @@ export default function MapScreen({ route, navigation }: any) {
       return;
     }
 
-    Alert.alert(
+    showConfirm(
       "Concluir Serviço",
       "Tem a certeza que deseja confirmar a entrega e concluir este serviço?",
-      [
-        { text: "Cancelar", style: "cancel" },
-        { 
-          text: "Confirmar", 
-          onPress: async () => {
+      async () => {
+        try {
+          const tripId = tripData?.id || tripData?._id;
+          if (tripId) {
+            const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
+            await finalizeOrder(tripId, isRequestService);
+            setTripData(prev => prev ? { ...prev, stepStatus: 7 } : null);
+
             try {
-              const tripId = tripData?.id || tripData?._id;
-              if (tripId) {
-                const isRequestService = tripData?.originalData?.goodType !== undefined || tripData?.originalData?.type === 'requestService';
-                await finalizeOrder(tripId, isRequestService);
-                // Atualiza o estado local para parar o cronómetro no TripMap (que apenas conta em 4, 5, ou 6)
-                setTripData(prev => prev ? { ...prev, stepStatus: 7 } : null);
-
-                // 🔴 COLOCAR O MOTORISTA OFFLINE APÓS CONCLUIR A VIAGEM
-                try {
-                  const token = await AsyncStorage.getItem('authToken');
-                  if (token) {
-                    fetch(`${API_BASE_URL}/drivers/availability`, {
-                      method: 'PUT',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': `Bearer ${token}`
-                      },
-                      body: JSON.stringify({ availability: 'paused' })
-                    }).catch(err => console.log('Erro ao alterar disponibilidade para offline:', err));
-                  }
-
-                  const userStr = await AsyncStorage.getItem('@app:user');
-                  if (userStr) {
-                    const u = JSON.parse(userStr);
-                    u.availability = 'paused';
-                    u.isOnline = false;
-                    await AsyncStorage.setItem('@app:user', JSON.stringify(u));
-                  }
-                } catch (e) {
-                  console.log('Erro ao atualizar disponibilidade local:', e);
-                }
+              const token = await AsyncStorage.getItem('authToken');
+              if (token) {
+                fetch(`${API_BASE_URL}/drivers/availability`, {
+                  method: 'PUT',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                  },
+                  body: JSON.stringify({ availability: 'paused' })
+                }).catch(err => console.log('Erro ao alterar disponibilidade para offline:', err));
               }
-              await AsyncStorage.removeItem("acceptedTrip");
-              setShowFinishSuccessModal(true);
-            } catch(err) {
-              console.warn(err);
-              Alert.alert("Erro", "Falha ao tentar finalizar a viagem.");
+
+              const userStr = await AsyncStorage.getItem('@app:user');
+              if (userStr) {
+                const u = JSON.parse(userStr);
+                u.availability = 'paused';
+                u.isOnline = false;
+                await AsyncStorage.setItem('@app:user', JSON.stringify(u));
+              }
+            } catch (e) {
+              console.log('Erro ao atualizar disponibilidade local:', e);
             }
           }
+          await AsyncStorage.removeItem("acceptedTrip");
+          setShowFinishSuccessModal(true);
+        } catch (err) {
+          console.warn(err);
+          showAlert("Erro", "Falha ao tentar finalizar a viagem.");
         }
-      ]
+      },
+      "Confirmar"
     );
   };
 
