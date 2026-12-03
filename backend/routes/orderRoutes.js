@@ -16,6 +16,7 @@ import { debitDriverCommissionWithSession, getFinancialConfig, canAffordTripComm
 import ProviderSubcategory from '../models/ProviderSubcategoryModel.js';
 import Wallet from '../models/WalletModel.js';
 import Transaction from '../models/TransactionModel.js';
+import PricingService from '../services/PricingService.js';
 
 const getSellerUser = async (sellerId) => {
   if (!sellerId) return null;
@@ -408,7 +409,7 @@ orderRouter.get(
           onSalePercentage: { $first: "$orderItems.onSalePercentage" },
           discount: { $first: "$orderItems.discount" },
 
-          totalQuantity: { $sum: { $toInt: "$orderItems.quantity" } },
+          totalQuantity: { $sum: { $toDouble: "$orderItems.quantity" } },
         },
       },
 
@@ -467,7 +468,32 @@ orderRouter.post('/', isAuth, expressAsyncHandler(async (req, res) => {
       return res.status(403).send({ message: "Conta bloqueada por 30 dias devido a cancelamentos sucessivos sem justificação válida." });
     }
 
-    const priceFromSeller = parseFloat(req.body.itemsPriceForSeller);
+    if (!Array.isArray(req.body.orderItems) || req.body.orderItems.length === 0) {
+      return res.status(400).send({ message: 'O pedido deve conter pelo menos um produto.' });
+    }
+
+    // Agregar quantidades duplicadas do mesmo produto + embalagem antes de validar/deduzir stock
+    const aggregatedMap = new Map();
+    for (const rawItem of req.body.orderItems) {
+      if (!rawItem || !rawItem._id) {
+        return res.status(400).send({ message: 'Item inválido no pedido.' });
+      }
+      const pkgKey = rawItem.packagingOption?.name ? String(rawItem.packagingOption.name).trim().toLowerCase() : '';
+      const mapKey = `${rawItem._id}::${pkgKey}`;
+      const qtyNum = Number(rawItem.quantity || 1);
+      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+        return res.status(400).send({ message: `Quantidade inválida para o produto: ${rawItem.name || rawItem._id}` });
+      }
+      if (aggregatedMap.has(mapKey)) {
+        const prev = aggregatedMap.get(mapKey);
+        prev.quantity = Math.round((prev.quantity + qtyNum) * 100) / 100;
+      } else {
+        aggregatedMap.set(mapKey, { ...rawItem, quantity: qtyNum });
+      }
+    }
+    const normalizedItems = Array.from(aggregatedMap.values());
+
+    const priceFromSeller = parseFloat(req.body.itemsPriceForSeller || 0);
     let commissionRate = 0.15; // default 15%
     let priceComission = 0;
     let comissionPercentage = commissionRate * 100;
@@ -483,22 +509,41 @@ orderRouter.post('/', isAuth, expressAsyncHandler(async (req, res) => {
     // Calculate commission using partnerService
     priceComission = partnerService.calculateCommission(commissionRate, priceFromSeller);
 
+    const destLat = Number(req.body.deliveryAddress?.lat ?? req.body.destinationDetails?.lat ?? req.body.userLocation?.lat ?? req.body.userLocation?.latitude ?? 0) || 0;
+    const destLng = Number(req.body.deliveryAddress?.lng ?? req.body.destinationDetails?.lng ?? req.body.userLocation?.lng ?? req.body.userLocation?.longitude ?? 0) || 0;
+    const rawDeliveryAddr = req.body.deliveryAddress || { address: req.body.address };
+    const enrichedDeliveryAddress = {
+      ...rawDeliveryAddr,
+      lat: destLat,
+      lng: destLng,
+    };
+    const resolvedDestinationDetails = req.body.destinationDetails && (req.body.destinationDetails.lat || req.body.destinationDetails.address)
+      ? {
+          address: req.body.destinationDetails.address || rawDeliveryAddr.address || req.body.address || 'Destino não definido',
+          lat: Number(req.body.destinationDetails.lat ?? destLat) || 0,
+          lng: Number(req.body.destinationDetails.lng ?? destLng) || 0,
+        }
+      : {
+          address: rawDeliveryAddr.address || req.body.address || 'Levantamento na loja',
+          lat: destLat,
+          lng: destLng,
+        };
+    const resolvedDeliveryPrice = Number(req.body.deliveryPrice ?? req.body.addressPrice ?? 0) || 0;
 
     // Create a new order object
     const newOrder = new Order({
-
-      seller: req.body.orderItems[0].seller,
-      orderItems: req.body.orderItems.map((x) => ({ ...x, product: x._id })),
-      deliveryAddress: req.body.deliveryAddress || { address: req.body.address },
+      seller: normalizedItems[0].seller,
+      orderItems: normalizedItems.map((x) => ({ ...x, product: x._id })),
+      deliveryAddress: enrichedDeliveryAddress,
       isUserWantDelivery: req.body.isUserWantDelivery,
       paymentMethod: req.body.paymentMethod,
       itemsPrice: req.body.itemsPrice,
-      deliveryPrice: req.body.deliveryPrice,
+      deliveryPrice: resolvedDeliveryPrice,
       taxPrice: req.body.taxPrice,
       totalPrice: req.body.totalPrice,
       ivaTax: req.body.ivaTax,
       siteTax: req.body.siteTax,
-      addressPrice: req.body.addressPrice,
+      addressPrice: Number(req.body.addressPrice ?? resolvedDeliveryPrice) || 0,
       itemsPriceForSeller: req.body.itemsPriceForSeller,
       user: req.user ? req.user._id : req.body.user._id,
       code: generateCode(),
@@ -514,73 +559,115 @@ orderRouter.post('/', isAuth, expressAsyncHandler(async (req, res) => {
 
       // Trajeto do pedido
       origin: req.body.origin,
-      destination: req.body.destination,
+      destination: req.body.destination || resolvedDestinationDetails.address,
       originDetails: req.body.originDetails,
-      destinationDetails: req.body.destinationDetails,
+      destinationDetails: resolvedDestinationDetails,
 
       // Intelligent Dispatch & Transport
       transportType: req.body.transportType,
       transportTypeId: req.body.transportTypeId,
-      paymentProof: req.body.paymentProof,
+      paymentProof: req.body.paymentProof || req.body.paymentProofUrl,
 
       // Recipient for digital products
       digitalRecipientEmail: req.body.digitalRecipientEmail || req.body.recipientEmail || '',
       digitalRecipientPhone: req.body.digitalRecipientPhone || req.body.alternativePhoneNumber || '',
     });
 
-    try {
-      // Update stock levels for each ordered product
-      await Promise.all(
-        req.body.orderItems.map(async (item) => {
-          // Check if the item is defined
-          if (!item || !item._id) {
-            throw new Error(`Produto invalido: ${JSON.stringify(item)}`);
-          }
-
-          // Determine if the item is from a partner
-          if (item.partnerProductId) {
-            // Use PartnerProduct for stock management
+    const appliedDecrements = [];
+    const rollbackAppliedDecrements = async () => {
+      for (const dec of appliedDecrements) {
+        try {
+          if (dec.type === 'partner') {
             const PartnerProduct = (await import('../models/PartnerProductModel.js')).default;
-            const pp = await PartnerProduct.findById(item.partnerProductId);
-            if (!pp) {
-              throw new Error(`Partner product not found: ${item.partnerProductId}`);
-            }
-            if (typeof item.quantity !== 'number' || isNaN(item.quantity)) {
-              throw new Error(`Invalid quantity for partner product: ${item.name}`);
-            }
-            const newStock = pp.stock - item.quantity;
-            // Previne estoque negativo mas não bloqueia a criação do pedido
-            pp.stock = Math.max(0, newStock);
-            await pp.save();
-            // Assign partner info to order item
-            item.partner = pp.partner;
-            item.partnerProduct = pp._id;
-            item.price = pp.price; // use partner's price
+            await PartnerProduct.findByIdAndUpdate(dec.id, { $inc: { stock: dec.qty } });
           } else {
-            const product = await Product.findById(item._id);
-            // Ensure product exists and quantity is valid
-            if (!product) {
-              throw new Error(`Produto não encontrado: ${item._id}`);
+            await Product.findByIdAndUpdate(dec.id, { $inc: { countInStock: dec.qty } });
+            if (dec.packagingName) {
+              await Product.updateOne(
+                { _id: dec.id, 'packagingOptions.name': dec.packagingName },
+                { $inc: { 'packagingOptions.$.stock': dec.qty } }
+              );
             }
-            if (typeof item.quantity !== 'number' || isNaN(item.quantity)) {
-              throw new Error(`Quantidade Invalida para o produto: ${item.name}`);
-            }
-            const newCountInStock = product.countInStock - item.quantity;
-            // Previne estoque negativo mas não bloqueia a criação do pedido
-            product.countInStock = Math.max(0, newCountInStock);
-            await product.save();
           }
-        })
-      );
+        } catch (rbErr) {
+          console.error('[Order Rollback Error]:', rbErr.message);
+        }
+      }
+    };
 
-      // Save the order
-
-      // Calculate commission using partner's rate if applicable
-      if (req.body.orderItems && req.body.orderItems.length) {
-        const firstPartnerItem = req.body.orderItems.find(i => i.partnerProductId);
-        if (firstPartnerItem) {
+    try {
+      // Update stock levels sequentially with atomic conditional checks
+      for (const item of normalizedItems) {
+        if (item.partnerProductId) {
           const PartnerProduct = (await import('../models/PartnerProductModel.js')).default;
-          // Additional partner-specific commission logic can be placed here if needed
+          const pp = await PartnerProduct.findOneAndUpdate(
+            { _id: item.partnerProductId, stock: { $gte: item.quantity } },
+            { $inc: { stock: -item.quantity } },
+            { new: true }
+          );
+          if (!pp) {
+            throw new Error(`Stock insuficiente ou produto parceiro não encontrado: ${item.name || item.partnerProductId}`);
+          }
+          appliedDecrements.push({ type: 'partner', id: pp._id, qty: item.quantity });
+          item.partner = pp.partner;
+          item.partnerProduct = pp._id;
+          item.price = pp.price;
+        } else {
+          const product = await Product.findById(item._id);
+          if (!product) {
+            throw new Error(`Produto não encontrado: ${item._id}`);
+          }
+          const qty = Number(item.quantity);
+          if (!product.isOrdered) {
+            const minQty = Number(product.minOrderQuantity || 1);
+            if (qty < minQty) {
+              throw new Error(`Quantidade mínima para "${product.nome || product.name}" é ${minQty} ${product.unit || 'unidade(s)'}.`);
+            }
+            if (!product.allowDecimalQuantity && !item.packagingOption && !Number.isInteger(qty)) {
+              throw new Error(`O produto "${product.nome || product.name}" não aceita quantidades fracionadas.`);
+            }
+          }
+
+          let matchedPkgName = null;
+          if (item.packagingOption?.name && Array.isArray(product.packagingOptions)) {
+            const opt = product.packagingOptions.find(
+              p => p.name && p.name.trim().toLowerCase() === item.packagingOption.name.trim().toLowerCase()
+            );
+            if (opt) {
+              matchedPkgName = opt.name;
+              if (!product.isOrdered && typeof opt.stock === 'number') {
+                const pkgUpd = await Product.findOneAndUpdate(
+                  {
+                    _id: product._id,
+                    packagingOptions: { $elemMatch: { name: opt.name, stock: { $gte: qty } } },
+                  },
+                  { $inc: { 'packagingOptions.$.stock': -qty, countInStock: -qty } },
+                  { new: true }
+                );
+                if (!pkgUpd) {
+                  throw new Error(`Stock insuficiente para "${product.nome || product.name} (${opt.name})".`);
+                }
+                appliedDecrements.push({ type: 'product', id: product._id, qty, packagingName: opt.name });
+                continue;
+              }
+            }
+          }
+
+          if (product.isOrdered) {
+            await Product.findByIdAndUpdate(product._id, {
+              $set: { countInStock: Math.max(0, (product.countInStock || 0) - qty) },
+            });
+          } else {
+            const updatedProd = await Product.findOneAndUpdate(
+              { _id: product._id, countInStock: { $gte: qty } },
+              { $inc: { countInStock: -qty } },
+              { new: true }
+            );
+            if (!updatedProd) {
+              throw new Error(`Stock insuficiente para "${product.nome || product.name}" (disponível: ${product.countInStock}).`);
+            }
+            appliedDecrements.push({ type: 'product', id: product._id, qty, packagingName: matchedPkgName });
+          }
         }
       }
 
@@ -668,6 +755,7 @@ orderRouter.post('/', isAuth, expressAsyncHandler(async (req, res) => {
       res.status(201).send({ message: 'Pedido criado com sucesso!', order: populatedOrder || order });
 
     } catch (error) {
+      await rollbackAppliedDecrements();
       // Handle errors during product update or order save
       res.status(400).send({ message: error.message });
     }
@@ -1121,6 +1209,8 @@ orderRouter.put(
             });
 
             console.log(`[accept] Comissão de ${feeAmount} MT (${(feePercentage * 100).toFixed(0)}%) debitada do fornecedor ${sellerUser.name}. Novo saldo: ${sellerWallet.balance} MT`);
+            order.isCommissionProcessed = true;
+            order.siteTax = feeAmount;
 
             // Auto-close store if balance is below 50 MT
             if (sellerWallet.balance < 50) {
@@ -1285,6 +1375,8 @@ orderRouter.put(
               });
 
               console.log(`[respond] Comissão de ${feeAmount} MT (${(feePercentage * 100).toFixed(0)}%) debitada do fornecedor ${sellerUser.name}. Novo saldo: ${sellerWallet.balance} MT`);
+            order.isCommissionProcessed = true;
+            order.siteTax = feeAmount;
 
               // Auto-close store if balance is below 50 MT
               if (sellerWallet.balance < 50) {
@@ -1372,10 +1464,19 @@ orderRouter.put(
         await Promise.all(
           order.orderItems.map(async (item) => {
             const prodId = item.product || item._id;
-            if (prodId) {
+            const qty = Number(item.quantity || 1);
+            if (prodId && Number.isFinite(qty) && qty > 0) {
               const prod = await Product.findById(prodId);
               if (prod) {
-                prod.countInStock = (prod.countInStock || 0) + parseInt(item.quantity || 1);
+                prod.countInStock = (prod.countInStock || 0) + qty;
+                if (item.packagingOption?.name && Array.isArray(prod.packagingOptions)) {
+                  const opt = prod.packagingOptions.find(
+                    p => p.name && p.name.trim().toLowerCase() === item.packagingOption.name.trim().toLowerCase()
+                  );
+                  if (opt && typeof opt.stock === 'number') {
+                    opt.stock = opt.stock + qty;
+                  }
+                }
                 await prod.save();
               }
             }
@@ -1429,14 +1530,8 @@ orderRouter.put(
     }
 
     order.isAvailableToDeliver = true;
-    order.status = 'Pronto';
+    order.status = order.isUserWantDelivery === false ? 'Pronto para Levantamento' : 'Pronto';
     order.stepStatus = 3;
-    if (order.addressPrice === 0) {
-      order.status = 'Finalizado';
-      order.isInTransit = true;
-      order.isDelivered = true;
-      order.deliveredAt = Date.now();
-    }
 
     await order.save();
 
@@ -1514,11 +1609,9 @@ orderRouter.put(
         order.stepStatus = 3;
       }
 
-      if (order.addressPrice === 0 && (order.status !== 'Em trânsito')) {
-        order.status = 'Finalizado';
-        order.isInTransit = true;
-        order.isDelivered = true;
-        order.deliveredAt = Date.now();
+      if (order.isUserWantDelivery === false) {
+        order.status = 'Pronto para Levantamento';
+        order.stepStatus = 3;
       } else if (order.status === 'Disponível para entrega' && !order.isExternalDelivery) {
         // Criar ou atualizar RequestService para motoristas (Intelligent Dispatch)
         try {
@@ -1530,20 +1623,46 @@ orderRouter.put(
 
           const providerName = provider?.name || sellerOfProduct?.name || 'Fornecedor';
           const providerAddress = provider?.location?.address || sellerOfProduct?.address || 'Local do Fornecedor';
-          const providerLat = provider?.location?.lat || sellerOfProduct?.locationGeo?.coordinates[1] || 0;
-          const providerLng = provider?.location?.lng || sellerOfProduct?.locationGeo?.coordinates[0] || 0;
+          const providerLat = Number(order.originDetails?.lat || provider?.location?.lat || sellerOfProduct?.locationGeo?.coordinates?.[1] || 0);
+          const providerLng = Number(order.originDetails?.lng || provider?.location?.lng || sellerOfProduct?.locationGeo?.coordinates?.[0] || 0);
 
           const clientName = order.deliveryAddress?.fullName || clientOfProduct?.name || 'Cliente';
           const clientPhone = order.deliveryAddress?.phoneNumber || clientOfProduct?.phoneNumber || 0;
-          const clientAddress = order.deliveryAddress?.address || order.address?.address || order.address || 'Destino não definido';
-          const clientLat = order.deliveryAddress?.lat || order.address?.latitude || 0;
-          const clientLng = order.deliveryAddress?.lng || order.address?.longitude || 0;
+          const clientAddress = order.destinationDetails?.address || order.deliveryAddress?.address || order.address?.address || order.address || 'Destino não definido';
+          const clientLat = Number(order.destinationDetails?.lat || order.deliveryAddress?.lat || order.address?.latitude || 0);
+          const clientLng = Number(order.destinationDetails?.lng || order.deliveryAddress?.lng || order.address?.longitude || 0);
 
-          const calculatedDeliveryFare = order.addressPrice || order.deliveryFee || order.deliveryPrice || (
-            (providerLat !== 0 && clientLat !== 0) 
-              ? Math.max(100, Math.round(Math.sqrt(Math.pow(clientLat - providerLat, 2) + Math.pow(clientLng - providerLng, 2)) * 111 * 25))
-              : 150
-          );
+          const totalWeightKg = (order.orderItems || []).reduce((acc, item) => {
+            const qty = Number(item.quantity || 1);
+            if (item.packagingOption?.weightKg) return acc + Number(item.packagingOption.weightKg) * qty;
+            const u = String(item.unit || '').toLowerCase();
+            if (u === 't' || u === 'tonelada') return acc + qty * 1000;
+            if (u === 'g') return acc + qty / 1000;
+            return acc + qty;
+          }, 0);
+
+          let calculatedDeliveryFare = order.addressPrice || order.deliveryFee || order.deliveryPrice || 0;
+          if (!calculatedDeliveryFare && providerLat !== 0 && clientLat !== 0) {
+            try {
+              const [{ distanceKm }, vehicle] = await Promise.all([
+                PricingService.getRouteInfo(
+                  { latitude: providerLat, longitude: providerLng },
+                  { latitude: clientLat, longitude: clientLng }
+                ),
+                PricingService.autoSelectVehicle(totalWeightKg, order.transportTypeId),
+              ]);
+              const ratePerKm = Number(vehicle?.pricePerKm || vehicle?.perKmRate || 25);
+              const baseFare = Number(vehicle?.basePrice || vehicle?.baseFare || 100);
+              calculatedDeliveryFare = Math.max(100, Math.round(baseFare + Number(distanceKm || 0) * ratePerKm));
+              if (!order.transportTypeId && vehicle?._id) {
+                order.transportTypeId = vehicle._id;
+                order.transportType = vehicle.name;
+              }
+            } catch (_) {
+              calculatedDeliveryFare = Math.max(100, Math.round(Math.sqrt(Math.pow(clientLat - providerLat, 2) + Math.pow(clientLng - providerLng, 2)) * 111 * 25));
+            }
+          }
+          if (!calculatedDeliveryFare) calculatedDeliveryFare = 150;
           order.addressPrice = calculatedDeliveryFare;
           order.deliveryFee = calculatedDeliveryFare;
           order.deliveryPrice = calculatedDeliveryFare;
@@ -2267,127 +2386,86 @@ orderRouter.put(
   expressAsyncHandler(async (req, res) => {
     const order = await Order.findById(req.params.id);
 
-    if (order) {
-      order.orderItems.map(async o => {
-
-        const product = await Product.findById(o);
-        product.countInStock = parseInt(product.countInStock) + parseInt(o.quantity)
-        await product.save();
-
-      })
-      order.isCanceled = true;
-      order.isAccepted = false;
-      order.status = 'Cancelado';
-      order.stepStatus = 8;
-      order.canceledReason = req.body.message;
-
-      // Track reputation for cancelled order
-      await reputationTracker.recordOrderCancelled(order.user);
-
-
-      const savedOrder = await order.save();
-
-      //  Para envio de mensagens
-
-      let message = `Olá, a Nhiquela lamenta lhe informar que o seu pedido nÂº ${order.code} foi cancelado. O motivo do cancelamento poderá verificar pesquisando pelo código.`;
-
-      // sendSMSToUSendIt(req,message);    
-
-      const sellerOfProduct = await getSellerUser(order.seller);
-      const clientOfProduct = await User.findById(order.user);
-
-      //toSeller
-      createNotification({
-        message: message,
-        receiver_id: order.seller,
-        sender_id: order.user,
-        orderID: order._id,
-        pushToken: sellerOfProduct.deviceToken,
-
-      });
-      //toOrderClient
-      createNotification({
-        message: message,
-        receiver_id: order.user,
-        sender_id: order.seller,
-        orderID: order._id,
-        pushToken: clientOfProduct.deviceToken
-      });
-
-
-
-      sendEmailOrderToSeller(req, message, sellerOfProduct, order, res);
-
-      // WebSocket Optimization
-      const io = req.app.get('io');
-      if (io) {
-        io.to(`order_${order._id}`).emit('order_updated', savedOrder);
-        if (order.deliveryman?.id) {
-          io.to(`driver_${order.deliveryman.id}`).emit('order_updated', savedOrder);
-        } else {
-          io.emit('order_updated', savedOrder); // broadcast to all
-        }
-      }
-
-      res.send({ message: `Pedido cancelado com sucesso`, order: savedOrder });
-    } else {
-      res.status(404).send({ message: 'Pedido nï¿½o encontrado' });
+    if (!order) {
+      return res.status(404).send({ message: 'Pedido não encontrado' });
     }
 
-    // Repor o stock de cada produto do pedido
+    if (order.isCanceled) {
+      return res.status(400).send({ message: 'Este pedido já foi cancelado.' });
+    }
+
     await Promise.all(
-      order.orderItems.map(async (o) => {
-        const product = await Product.findById(o._id);
-        if (product) {
-          product.countInStock = parseInt(product.countInStock) + parseInt(o.quantity);
-          await product.save();
+      (order.orderItems || []).map(async (o) => {
+        const prodId = o.product || o._id;
+        const qty = Number(o.quantity || 1);
+        if (!prodId || !Number.isFinite(qty) || qty <= 0) return;
+
+        const product = await Product.findById(prodId);
+        if (!product) return;
+
+        product.countInStock = (Number(product.countInStock) || 0) + qty;
+        if (o.packagingOption?.name && Array.isArray(product.packagingOptions)) {
+          const opt = product.packagingOptions.find(
+            p => p.name && p.name.trim().toLowerCase() === o.packagingOption.name.trim().toLowerCase()
+          );
+          if (opt && typeof opt.stock === 'number') {
+            opt.stock = opt.stock + qty;
+          }
         }
+        await product.save();
       })
     );
 
     order.isCanceled = true;
     order.isAccepted = false;
     order.status = 'Cancelado';
-    order.stepStatus = 7;
-    order.canceledReason = req.body.message;
+    order.stepStatus = 8;
+    order.canceledReason = req.body.message || '';
 
-    // Track reputation for cancelled order
-    await reputationTracker.recordOrderCancelled(order.user);
+    try {
+      await reputationTracker.recordOrderCancelled(order.user);
+    } catch (repErr) {
+      console.warn('Reputation tracker error on cancel:', repErr.message);
+    }
 
-    await order.save();
+    const savedOrder = await order.save();
+    const populatedOrder = await Order.findById(savedOrder._id).populate('user', 'name phoneNumber profileImage');
 
-    // Buscar novamente o pedido com o campo user populado
-    const savedOrder = await Order.findById(order._id).populate('user', 'name phoneNumber profileImage');
-
-    const message = `Olá, a Nhiquela lamenta lhe informar que o seu pedido nÂº ${order.code} foi cancelado. O motivo do cancelamento poderï¿½ verificar pesquisando pelo cï¿½digo.`;
+    const message = `Olá, a Nhiquela lamenta lhe informar que o seu pedido nº ${order.code} foi cancelado. O motivo do cancelamento poderá verificar pesquisando pelo código.`;
 
     const sellerOfProduct = await getSellerUser(order.seller);
     const clientOfProduct = await User.findById(order.user);
 
-    // Notificaï¿½ï¿½es (se quiser ativar):
-    /*
-    if (sellerOfProduct?.deviceToken && clientOfProduct?.deviceToken) {
+    if (sellerOfProduct?.deviceToken) {
       createNotification({
         message,
         receiver_id: order.seller,
         sender_id: order.user,
         orderID: order._id,
-        deviceToken: sellerOfProduct.deviceToken,
+        pushToken: sellerOfProduct.deviceToken,
       });
-
+    }
+    if (clientOfProduct?.deviceToken) {
       createNotification({
         message,
         receiver_id: order.user,
         sender_id: order.seller,
         orderID: order._id,
-        deviceToken: clientOfProduct.deviceToken,
+        pushToken: clientOfProduct.deviceToken,
       });
     }
-    */
 
-    // sendEmailOrderToSeller(req, message, sellerOfProduct, order, res);
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`order_${order._id}`).emit('order_updated', populatedOrder || savedOrder);
+      if (order.deliveryman?.id) {
+        io.to(`driver_${order.deliveryman.id}`).emit('order_updated', populatedOrder || savedOrder);
+      } else {
+        io.emit('order_updated', populatedOrder || savedOrder);
+      }
+    }
 
-    res.send({ message: `Pedido cancelado com sucesso`, order: savedOrder });
+    return res.send({ message: 'Pedido cancelado com sucesso', order: populatedOrder || savedOrder });
   })
 );
 

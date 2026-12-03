@@ -89,10 +89,15 @@ const Cart = () => {
                     <TouchableOpacity
                       style={styles.deleteButton}
                       onPress={() => {
-                        const itemInBasket = items.find(basketItem => basketItem._id === item._id);
+                        const itemInBasket = items.find(basketItem => (basketItem.cartKey || basketItem._id) === (item.cartKey || item._id));
                         if (itemInBasket) {
-                          if (typeof removeFromBasket === 'function') dispatch(removeFromBasket({ _id: item._id }));
-                          if (typeof removeSeller === 'function') dispatch(removeSeller(item.seller._id));
+                          if (typeof removeFromBasket === 'function') dispatch(removeFromBasket({ _id: item._id, cartKey: item.cartKey, packagingOption: item.packagingOption }));
+                          const remainingSameSeller = items.filter(
+                            b => (b.cartKey || b._id) !== (item.cartKey || item._id) && String(b.seller?._id) === String(item.seller?._id)
+                          );
+                          if (remainingSameSeller.length === 0 && typeof removeSeller === 'function') {
+                            dispatch(removeSeller(item.seller._id));
+                          }
                         }
                       }}
                     >

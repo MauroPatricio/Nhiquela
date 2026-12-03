@@ -50,7 +50,7 @@ export default function SearchScreen() {
 
   // Filtros
   const [selectedCategory, setSelectedCategory] = useState('ALL');
-  const [maxPrice, setMaxPrice] = useState(10000);
+  const [maxPrice, setMaxPrice] = useState(100000);
   const [minRating, setMinRating] = useState(0);
   const [onlyInStock, setOnlyInStock] = useState(false);
   const [onlyPromos, setOnlyPromos] = useState(false);
@@ -65,7 +65,7 @@ export default function SearchScreen() {
       try {
         setLoading(true);
         const [prodRes, sellersRes, catRes] = await Promise.all([
-          api.get('/products'),
+          api.get('/products', { params: { pageSize: 100 } }),
           api.get('/providers').catch(() => api.get('/users/sellers')).catch(() => ({ data: [] })),
           api.get('/categories').catch(() => ({ data: [] }))
         ]);
@@ -216,24 +216,34 @@ export default function SearchScreen() {
     e.preventDefault();
     e.stopPropagation();
 
-    if (!isStoreOpen(product.seller)) {
+    if (!(isStoreOpen(product) || isStoreOpen(product.seller))) {
       toast.error(t('productDetail.storeClosedToast'));
       return;
     }
+
+    const defaultPkg = Array.isArray(product.packagingOptions) && product.packagingOptions.length > 0
+      ? (product.packagingOptions.find(p => p.isDefault) || product.packagingOptions[0])
+      : null;
 
     const sellerObj = typeof product.seller === 'object' && product.seller !== null
       ? product.seller
       : { _id: product.seller || 'seller_default', name: product.vendor || 'Nhiquela Partner' };
 
+    const unitPrice = defaultPkg ? Number(defaultPkg.price) : Number(product.price || 0);
+
     dispatch(addToBasket({
       _id: product._id,
-      name: product.nome || product.name,
-      price: Number(product.price || 0),
+      name: defaultPkg ? `${product.nome || product.name} (${defaultPkg.name})` : (product.nome || product.name),
+      price: unitPrice,
+      quantity: Math.max(0.1, Number(product.minOrderQuantity || 1)),
       image: product.image || (product.images && product.images.length > 0 ? product.images[0] : 'https://via.placeholder.com/150?text=Sem+Imagem'),
       seller: sellerObj,
       onSale: Boolean(product.onSale),
       discount: Number(product.discount || 0),
-      priceFromSeller: Number(product.priceFromSeller || product.price || 0),
+      priceFromSeller: Number(product.priceFromSeller || unitPrice),
+      unit: defaultPkg?.unit || product.unit || 'kg',
+      isAgricultural: Boolean(product.isAgricultural || defaultPkg),
+      packagingOption: defaultPkg || null,
     }));
 
     toast.success(`"${product.nome || product.name}" ${t('productDetail.addedToCartToast')}`);
@@ -292,7 +302,7 @@ export default function SearchScreen() {
 
           <div className="col-md-3">
             <label className="form-label small fw-bold text-muted mb-1">{t('search.maxPrice')}: {maxPrice.toLocaleString('pt-PT')} MT</label>
-            <input type="range" className="form-range" min="100" max="20000" step="500" value={maxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} />
+            <input type="range" className="form-range" min="100" max="250000" step="500" value={maxPrice} onChange={(e) => setMaxPrice(Number(e.target.value))} />
           </div>
 
           <div className="col-md-3">
@@ -327,7 +337,7 @@ export default function SearchScreen() {
         ) : (
           <div className="row g-4">
             {filteredProducts.map((product) => {
-              const sellerOpen = isStoreOpen(product.seller);
+              const sellerOpen = isStoreOpen(product) || isStoreOpen(product.seller);
               return (
                 <div key={product._id} className="col-12 col-sm-6 col-md-4 col-lg-3">
                   <div className="card h-100 border-0 shadow-sm rounded-4 p-3 d-flex flex-column bg-white hover-lift">

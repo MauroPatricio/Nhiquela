@@ -440,15 +440,22 @@ userRouter.get(
         if (provider.userId) {
           const providerUser = await User.findById(provider.userId);
           if (providerUser) {
+            const baseSeller = providerUser.seller && typeof providerUser.seller.toObject === 'function'
+              ? providerUser.seller.toObject()
+              : (providerUser.seller || {});
             return res.send({
               ...providerUser.toObject(),
               name: provider.name || providerUser.name,
               seller: {
-                name: provider.name || providerUser.seller?.name,
-                logo: provider.logo || providerUser.seller?.logo,
-                address: provider.address || providerUser.seller?.address,
-                province: provider.province || providerUser.seller?.province || 'Maputo',
-                description: provider.description || providerUser.seller?.description
+                ...baseSeller,
+                name: provider.name || baseSeller.name,
+                logo: provider.logo || baseSeller.logo,
+                address: provider.location?.address || provider.address || baseSeller.address,
+                province: provider.location?.province || provider.province || baseSeller.province || 'Maputo',
+                description: provider.description || baseSeller.description,
+                latitude: provider.location?.lat || baseSeller.latitude,
+                longitude: provider.location?.lng || baseSeller.longitude,
+                openstore: baseSeller.openstore !== undefined ? baseSeller.openstore : true
               }
             });
           }
@@ -626,8 +633,9 @@ userRouter.put(
         }
 
         if (user.isSeller) {
-          const currentSeller = user.seller || {};
+          const currentSeller = user.seller && typeof user.seller.toObject === 'function' ? user.seller.toObject() : (user.seller || {});
           user.seller = {
+            ...currentSeller,
             name: req.body.sellerName || req.body.seller?.name || currentSeller.name || user.name,
             description: req.body.sellerDescription || req.body.seller?.description || currentSeller.description,
             logo: req.body.sellerLogo || req.body.profileImage || req.body.seller?.logo || currentSeller.logo,

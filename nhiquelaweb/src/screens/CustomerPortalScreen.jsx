@@ -12,7 +12,8 @@ import { useSelector, useDispatch } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { selectUser, logout, setUserLogin } from '../store/features/userSlice';
 import { addToBasket } from '../store/features/basketSlice';
-import api from '../api';
+import api, { SOCKET_URL } from '../api';
+import OrderTrackingMap from '../components/OrderTrackingMap';
 
 export default function CustomerPortalScreen() {
   const { t } = useTranslation();
@@ -83,13 +84,18 @@ export default function CustomerPortalScreen() {
   const handleReorder = (order) => {
     if (!order.orderItems || order.orderItems.length === 0) return;
     order.orderItems.forEach(item => {
+      const sellerObj = typeof item.seller === 'object' && item.seller !== null
+        ? item.seller
+        : { _id: item.seller || order.seller?._id || order.seller || 'seller_default', name: 'Fornecedor' };
       dispatch(addToBasket({
         _id: item.product || item._id,
         name: item.name,
-        price: item.price,
+        price: Number(item.price || 0),
         image: item.image,
-        seller: item.seller,
-        quantity: item.qty || item.quantity || 1
+        seller: sellerObj,
+        unit: item.unit,
+        packagingOption: item.packagingOption,
+        quantity: Number(item.qty || item.quantity || 1)
       }));
     });
     toast.success('Itens do pedido adicionados ao carrinho!');
@@ -484,14 +490,15 @@ export default function CustomerPortalScreen() {
                   </span>
                 </div>
 
-                <div className="alert border-0 rounded-4 p-3 mb-3 shadow-sm" style={{ backgroundColor: '#F3E8FF', borderLeft: '4px solid #7F00FF' }}>
-                  <div className="d-flex align-items-center gap-3">
-                    <FontAwesomeIcon icon={faMobileAlt} style={{ color: '#7F00FF' }} className="fs-3 flex-shrink-0" />
-                    <small className="text-dark" style={{ lineHeight: '1.4' }}>
-                      📱 O acompanhamento em tempo real (preparação, motorista e localização no mapa) está disponível no app <strong>Nhiquela</strong> na <strong>Play Store</strong>.
-                    </small>
+                {selectedOrder.isUserWantDelivery !== false && (
+                  <div className="bg-white p-3 rounded-4 border mb-3 shadow-sm">
+                    <h6 className="fw-bold text-dark border-bottom pb-2 mb-3">
+                      <FontAwesomeIcon icon={faMapMarkerAlt} className="me-2" style={{ color: '#7F00FF' }} />
+                      Acompanhamento no Mapa em Tempo Real
+                    </h6>
+                    <OrderTrackingMap order={selectedOrder} height="220px" />
                   </div>
-                </div>
+                )}
 
                 <div className="bg-white p-3 rounded-4 border mb-3 shadow-sm">
                   <h6 className="fw-bold text-dark border-bottom pb-2 mb-3">
@@ -538,12 +545,24 @@ export default function CustomerPortalScreen() {
 
               {/* Footer do Modal */}
               <div className="modal-footer bg-white border-top p-3 d-flex justify-content-between">
-                <button className="btn btn-outline-secondary rounded-pill px-4 fw-bold btn-sm" onClick={() => setSelectedOrder(null)}>
-                  {t('common.cancel', 'Fechar')}
-                </button>
-                <button className="btn text-white rounded-pill px-4 fw-bold btn-sm shadow-sm" style={{ backgroundColor: '#7F00FF' }} onClick={() => { setSelectedOrder(null); handleReorder(selectedOrder); }}>
-                  <FontAwesomeIcon icon={faRedo} className="me-1" /> {t('home.buyAgain', 'Comprar Novamente')}
-                </button>
+                <div className="d-flex gap-2">
+                  <button className="btn btn-outline-secondary rounded-pill px-4 fw-bold btn-sm" onClick={() => setSelectedOrder(null)}>
+                    {t('common.cancel', 'Fechar')}
+                  </button>
+                  <a
+                    href={`${SOCKET_URL}/api/orders/${selectedOrder._id}/receipt`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-outline-primary rounded-pill px-3 fw-bold btn-sm"
+                  >
+                    Ver Recibo
+                  </a>
+                </div>
+                {selectedOrder.orderItems?.length > 0 && (
+                  <button className="btn text-white rounded-pill px-4 fw-bold btn-sm shadow-sm" style={{ backgroundColor: '#7F00FF' }} onClick={() => { setSelectedOrder(null); handleReorder(selectedOrder); }}>
+                    <FontAwesomeIcon icon={faRedo} className="me-1" /> {t('home.buyAgain', 'Comprar Novamente')}
+                  </button>
+                )}
               </div>
             </div>
           </div>

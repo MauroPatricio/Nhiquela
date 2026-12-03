@@ -347,13 +347,16 @@ router.put(
 
     // Otimização: usar updateOne em vez de driver.save() para evitar carregar e validar documentos grandes
     const isOnline = availability === 'active';
+    const nextStatus = isOnline
+      ? (driver.status === 'Em Entrega' ? 'Em Entrega' : 'Disponível')
+      : driver.status;
     await User.updateOne(
       { _id: driver._id },
       {
         $set: {
           availability: availability,
           isOnline: isOnline,
-          status: isOnline ? (driver.status === 'Em Entrega' ? 'Em Entrega' : 'ONLINE') : 'OFFLINE',
+          status: nextStatus,
         },
       }
     );
@@ -365,7 +368,7 @@ router.put(
         partnerId: driver.partnerId ? driver.partnerId.toString() : null,
         availability: availability,
         isOnline: isOnline,
-        status: isOnline ? 'ONLINE' : 'OFFLINE',
+        status: nextStatus,
         updatedAt: new Date(),
       };
       io.emit('driver_availability_updated', payload);

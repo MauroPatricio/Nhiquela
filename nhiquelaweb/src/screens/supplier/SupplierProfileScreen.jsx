@@ -111,10 +111,14 @@ export default function SupplierProfileScreen() {
         name,
         email,
         phoneNumber: phone,
+        sellerName: nomeEstabelecimento,
         nomeEstabelecimento,
         tipoEstabelecimento,
         province,
+        sellerLocation: address,
         address,
+        opentime: openTime,
+        closetime: closeTime,
         openTime,
         closeTime,
         openstore: isStoreOpen,
@@ -159,7 +163,8 @@ export default function SupplierProfileScreen() {
     setIsStoreOpen(newStatus);
     try {
       const config = { headers: { Authorization: `Bearer ${userInfo.token}` } };
-      await api.put('/users/profile', { isSeller: true, openstore: newStatus }, config);
+      await api.patch(`/users/seller-status/${userInfo._id}`, { openstore: newStatus }, config)
+        .catch(() => api.put('/users/profile', { isSeller: true, openstore: newStatus }, config));
       const updatedUser = {
         ...userInfo,
         seller: {
@@ -168,6 +173,7 @@ export default function SupplierProfileScreen() {
         }
       };
       dispatch(setUserLogin(updatedUser));
+      localStorage.setItem('userInfo', JSON.stringify(updatedUser));
       toast.success(newStatus ? 'Loja ABERTA com sucesso!' : 'Loja FECHADA com sucesso!');
     } catch (err) {
       setIsStoreOpen(!newStatus); // rollback

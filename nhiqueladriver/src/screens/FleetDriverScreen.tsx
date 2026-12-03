@@ -21,6 +21,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { COLORS } from '../styles/colors';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/apiConfig';
+import { appendFileToFormData } from '../utils/webCompat';
 
 type Props = {
   navigation: any;
@@ -411,7 +412,7 @@ export default function FleetDriverScreen({ navigation }: Props) {
           const match = /\.(\w+)$/.exec(filename);
           const type = match ? `image/${match[1]}` : `image/jpeg`;
 
-          formData.append('file', { uri: receiptUri, name: filename, type } as any);
+          await appendFileToFormData(formData, 'file', { uri: receiptUri, name: filename, type });
           const uploadRes = await api.post('/upload', formData, {
             headers: { 'Content-Type': 'multipart/form-data' },
           });

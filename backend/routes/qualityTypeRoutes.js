@@ -1,7 +1,8 @@
-﻿import express from 'express';
+import express from 'express';
 import { isAdmin, isAuth } from '../utils.js';
 import expressAsyncHandler from 'express-async-handler';
 import QualityType from '../models/QualityTypeModel.js';
+import Product from '../models/ProductModel.js';
 
 const qualityTypeRouter = express.Router();
 

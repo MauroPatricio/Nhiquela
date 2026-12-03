@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import haversine from 'haversine';
 import * as Location from 'expo-location';
 import { SafeMapView as MapView, SafeMarker as Marker } from './SafeMapView';
+import api from '../hooks/createConnectionApi';
 
 const CartDetails = () => {
     const items = useSelector(selectBasketItems);
@@ -22,13 +23,13 @@ const CartDetails = () => {
     const [address, setAddress] = useState('');
     const [isUserWantDelivery, setIsUserWantDelivery] = useState(true); // Entrega ativada por padrão
     const [distanceToPay, setDistanceToPay] = useState(0);
-const [totalToPay, setTotalToPay] = useState(subtotal); 
 
     const financialFees = 0;
     const pricePerKm = 10;
     const minDelivPrice = 100;
     const iva = 0;
     const subtotal = basketTotal + financialFees + iva;
+    const [totalToPay, setTotalToPay] = useState(subtotal);
 
     const distancePrice = distance ? (distance * pricePerKm).toFixed(2) : 0;
     // const  distanceToPay =isUserWantDelivery ? (distance && distance < 10 ? minDelivPrice : minDelivPrice + Number(distancePrice)) : 0;

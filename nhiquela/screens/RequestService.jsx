@@ -40,6 +40,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import api from '../hooks/createConnectionApi';
+import { appendFileToFormData } from '../utils/webCompat';
 import { GooglePlacesAutocomplete } from 'react-native-google-places-autocomplete';
 import { EXPO_GOOGLE_MAPS_APIKEY, EXPO_PUBLIC_GOOGLE_PLACES_APIKEY } from '@env';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -117,7 +118,7 @@ export default function RequestServiceSimple() {
       const filename = asset.fileName || `vehicle_${position}.jpg`;
       const fileType = asset.mimeType || asset.type || 'image/jpeg';
 
-      formData.append('file', {
+      await appendFileToFormData(formData, 'file', {
         uri: asset.uri,
         type: fileType,
         name: filename,

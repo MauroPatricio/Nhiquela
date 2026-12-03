@@ -6,6 +6,7 @@ import {
 import { useRoute } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../hooks/createConnectionApi';
+import { showConfirm } from '../utils/webCompat';
 import { useToast } from 'react-native-toast-notifications';
 import { sendOrderNotificationToUser } from '../utils/notificationUtils';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -572,18 +573,15 @@ const OrderDetail = ({ navigation }) => {
   };
 
   const deleteOrderPop = (orderId) => {
-    Alert.alert("Apagar Pedido", "Tem a certeza que deseja apagar este pedido?", [
-      { text: "Cancelar" },
-      { text: "Apagar", style: 'destructive', onPress: async () => {
-        try {
-          await api.delete(`/orders/${orderId}`, { headers: { Authorization: `Bearer ${userData.token}` } });
-          toast.show('Pedido removido com sucesso.', { type: 'success', placement: 'top' });
-          navigation.goBack();
-        } catch (err) {
-          toast.show('Erro ao remover o pedido.', { type: 'danger', placement: 'top' });
-        }
-      }},
-    ]);
+    showConfirm("Apagar Pedido", "Tem a certeza que deseja apagar este pedido?", async () => {
+      try {
+        await api.delete(`/orders/${orderId}`, { headers: { Authorization: `Bearer ${userData.token}` } });
+        toast.show('Pedido removido com sucesso.', { type: 'success', placement: 'top' });
+        navigation.goBack();
+      } catch (err) {
+        toast.show('Erro ao remover o pedido.', { type: 'danger', placement: 'top' });
+      }
+    }, "Apagar");
   };
 
   if (!currentOrder) {

@@ -12,6 +12,8 @@
     "start:win": "node -e \"const{execSync}=require('child_process');try{execSync('rmdir /s /q \\\"%TEMP%\\\\metro-cache\"',{shell:'cmd.exe',stdio:'ignore'})}catch(e){}\" && node --require ./polyfill.js ./node_modules/expo/bin/cli start",
     "android": "node --require ./polyfill.js ./node_modules/expo/bin/cli run:android",
     "ios": "expo run:ios",
+    "web": "node --require ./polyfill.js ./node_modules/expo/bin/cli start --web",
+    "build:web": "node --require ./polyfill.js ./node_modules/expo/bin/cli export --platform web && node ./scripts/inject-pwa-meta.cjs",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "jest",

@@ -31,7 +31,7 @@ providerRouter.get(
       }
 
       const providers = await Provider.find(query)
-        .populate('userId', 'name email phoneNumber seller.logo seller.description seller.rating')
+        .populate('userId', 'name email phoneNumber seller.logo seller.description seller.rating seller.openstore seller.storeStatus seller.address seller.province')
         .populate({ path: 'categoryId', model: 'TipoEstabelecimento', select: 'nome' })
         .populate('subcategoryId', 'name')
         .populate('location.province', 'name')
@@ -128,7 +128,7 @@ providerRouter.post(
         categoryId,
         userId: req.user._id,
         location,
-        status: 'pending', // Requires admin approval, or set to active if auto-approved
+        status: 'active',
         verificationStatus: 'pending'
       });
 

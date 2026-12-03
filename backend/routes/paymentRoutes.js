@@ -1,10 +1,12 @@
-﻿import express from 'express';
+import express from 'express';
 import expressAsyncHandler from 'express-async-handler';
 import mpesa from 'mpesa-node-api';
 
-import Payment from '../models/PaymentModel.js'
+import Payment from '../models/PaymentModel.js';
 import config from '../config.js';
 import PaymentMethod from '../models/PaymentMethod.js';
+import Order from '../models/OrderModel.js';
+import { isAuth, isAdmin } from '../utils.js';
 
 
 const paymentRouter = express.Router();
@@ -13,7 +15,7 @@ const paymentRouter = express.Router();
 paymentRouter.get(
     '/',
     expressAsyncHandler(async ( req, res) => {
-    const payments = await PaymentMethod.find({ isActive: true }).sort({shortName: 'asc'});
+    const payments = await PaymentMethod.find({ $or: [{ status: 'Ativo' }, { isActive: true }] }).sort({ shortName: 'asc', name: 'asc' });
     res.send(payments);
     })
   );
@@ -21,7 +23,8 @@ paymentRouter.get(
 
   paymentRouter.post(
     '/',
-    // isAuth,
+    isAuth,
+    isAdmin,
     expressAsyncHandler(async (req, res) => {
       const newPaymentMethod = new PaymentMethod({
         shortName: req.body.shortName,
@@ -46,8 +49,8 @@ paymentRouter.get(
   );
 
 
-paymentRouter.post('/mpesa/c2b', expressAsyncHandler(async (req, res) => {
-  const { customerNumber, amount } = req.body;
+paymentRouter.post('/mpesa/c2b', isAuth, expressAsyncHandler(async (req, res) => {
+  const { customerNumber, amount, orderId } = req.body;
 
   if (!customerNumber || typeof amount !== 'number' || amount <= 0) {
     return res.status(400).send({ message: 'N�mero ou valor inv�lido.' });
@@ -85,6 +88,9 @@ paymentRouter.post('/mpesa/c2b', expressAsyncHandler(async (req, res) => {
       code: result.response_code,
       description: result.response_description,
       transaction: result.transactionId,
+      transation: result.transactionId,
+      status: result.status,
+      orderId: orderId || undefined,
       conversationId: result.conversationId,
       reference: result.reference,
       paid: result.paid,
@@ -156,6 +162,12 @@ paymentRouter.post('/mpesa/webhook', expressAsyncHandler(async (req, res) => {
     payment.status = 'Sucesso';
     payment.transaction = TransactionID || payment.transaction;
     await payment.save();
+
+    if (payment.orderId) {
+      await Order.findByIdAndUpdate(payment.orderId, {
+        $set: { isPaid: true, paidAt: new Date() },
+      });
+    }
     
     // Atualizar Order ou Wallet consoante o sistema
     // ... Aqui poder� colocar a l�gica de recarga de saldo do utilizador (wallet) ...

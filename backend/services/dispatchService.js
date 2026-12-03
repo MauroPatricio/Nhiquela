@@ -60,7 +60,14 @@ class DispatchService {
 
       // Se a viagem exige um tipo de veículo específico (Carro, Mota, Reboque)
       if (order.transportTypeId) {
-        query['deliveryman.transportType'] = order.transportTypeId;
+        query.$and = [
+          {
+            $or: [
+              { 'deliveryman.vehicle_type_id': order.transportTypeId },
+              { 'deliveryman.transportType': order.transportTypeId }
+            ]
+          }
+        ];
       }
 
       // Busca geospacial dos motoristas disponíveis

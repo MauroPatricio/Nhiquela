@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-aware-scroll-view';
 import { Formik } from 'formik';
 import api from '../hooks/createConnectionApi';
+import { appendFileToFormData } from '../utils/webCompat';
 import { Picker } from '@react-native-picker/picker';
 import Toast from 'react-native-toast-message';
 import * as Yup from 'yup';
@@ -74,17 +75,22 @@ const PremiumSelect = ({ icon, label, selectedValue, onValueChange, items, error
 
 const validationSchema = Yup.object().shape({
   nome: Yup.string().required('Nome (PT) é obrigatório'),
-  name: Yup.string().required('Nome (EN) é obrigatório'),
+  name: Yup.string().optional(),
   image: Yup.string().required('A imagem é obrigatória'),
   price: Yup.number().required('O preço é obrigatório'),
   category: Yup.string().required('A categoria é obrigatória'),
   productType: Yup.string(),
+  isAgricultural: Yup.boolean(),
   province: Yup.string().when('productType', {
     is: 'DIGITAL',
     then: (schema) => schema.optional().nullable(),
     otherwise: (schema) => schema.required('A província é obrigatória'),
   }),
-  brand: Yup.string().required('A marca/sabor é obrigatória'),
+  brand: Yup.string().when('isAgricultural', {
+    is: true,
+    then: (schema) => schema.optional(),
+    otherwise: (schema) => schema.required('A marca/sabor é obrigatória'),
+  }),
   countInStock: Yup.number().required('Quantidade é obrigatória'),
 });
 
@@ -129,6 +135,13 @@ const NewProduct = () => {
   const [brand, setBrand] = useState('');
   const [description, setDescription] = useState('');
   const [countInStock, setCountInStock] = useState('');
+  const [isAgricultural, setIsAgricultural] = useState(false);
+  const [unit, setUnit] = useState('kg');
+  const [minOrderQuantity, setMinOrderQuantity] = useState('1');
+  const [allowDecimalQuantity, setAllowDecimalQuantity] = useState(false);
+  const [originProvince, setOriginProvince] = useState('');
+  const [harvestYear, setHarvestYear] = useState(String(new Date().getFullYear()));
+  const [packagingOptions, setPackagingOptions] = useState([]);
 
   // 1. Carregar Sessão
   useEffect(() => {
@@ -273,6 +286,13 @@ const NewProduct = () => {
       setImage(editingProduct.image || null);
       setSelectedColors(editingProduct.color || []);
       setSelectedSizes(editingProduct.size || []);
+      setIsAgricultural(Boolean(editingProduct.isAgricultural));
+      setUnit(editingProduct.unit || 'kg');
+      setMinOrderQuantity(String(editingProduct.minOrderQuantity || 1));
+      setAllowDecimalQuantity(Boolean(editingProduct.allowDecimalQuantity));
+      setOriginProvince(editingProduct.originProvince || '');
+      setHarvestYear(String(editingProduct.harvestYear || new Date().getFullYear()));
+      setPackagingOptions(Array.isArray(editingProduct.packagingOptions) ? editingProduct.packagingOptions : []);
     }
   }, [editingProduct]);
 
@@ -291,6 +311,13 @@ const NewProduct = () => {
     setBrand('');
     setDescription('');
     setCountInStock('');
+    setIsAgricultural(false);
+    setUnit('kg');
+    setMinOrderQuantity('1');
+    setAllowDecimalQuantity(false);
+    setOriginProvince('');
+    setHarvestYear(String(new Date().getFullYear()));
+    setPackagingOptions([]);
   };
 
   const handleImagePicker = async (setFieldValue) => {
@@ -314,10 +341,10 @@ const NewProduct = () => {
 
       try {
         const formData = new FormData();
-        const fileName = uri.split('/').pop();
-        const fileType = fileName.split('.').pop();
-        
-        formData.append('file', {
+        const fileName = uri.split('/').pop() || `product_${Date.now()}.jpg`;
+        const fileType = fileName.includes('.') ? fileName.split('.').pop() : 'jpg';
+
+        await appendFileToFormData(formData, 'file', {
           uri: Platform.OS === 'ios' ? uri.replace('file://', '') : uri,
           name: fileName,
           type: `image/${fileType}`,
@@ -370,25 +397,49 @@ const NewProduct = () => {
   const handleSubmit = async (values, { resetForm }) => {
     if (!userData) return;
 
-    if (selectedColors.length === 0) {
+    const effectiveAgri = Boolean(values.isAgricultural || isAgricultural);
+
+    if (!effectiveAgri && selectedColors.length === 0) {
       setErrorColor('Adicione as cores disponíveis');
       Toast.show({ type: 'error', text1: 'Faltam Cores', text2: 'Adicione pelo menos uma cor.' });
       return;
     }
-    if (selectedSizes.length === 0) {
+    if (!effectiveAgri && selectedSizes.length === 0) {
       setErrorSize('Adicione os tamanhos disponíveis');
       Toast.show({ type: 'error', text1: 'Faltam Tamanhos', text2: 'Adicione pelo menos um tamanho.' });
       return;
     }
 
+    const cleanPackaging = Array.isArray(packagingOptions)
+      ? packagingOptions
+          .filter(p => p.name && Number(p.price) > 0)
+          .map((p, idx) => ({
+            name: String(p.name).trim(),
+            unit: p.unit || unit || 'kg',
+            weightKg: Number(p.weightKg || 1),
+            price: Number(p.price || 0),
+            stock: Number(p.stock || 0),
+            isDefault: idx === 0,
+          }))
+      : [];
+
     setIsSubmitting(true);
     try {
       const payload = {
         ...values,
+        name: (values.name || '').trim() || (values.nome || '').trim(),
+        brand: (values.brand || '').trim() || (effectiveAgri ? 'Produção Local' : 'Genérico'),
         province: (values.province && values.province.trim() !== '') ? values.province : null,
         color: selectedColors,
         size: selectedSizes,
-        isSellerOpen: userData?.seller?.openstore || false
+        isSellerOpen: userData?.seller?.openstore || false,
+        isAgricultural: effectiveAgri,
+        unit: unit || 'kg',
+        minOrderQuantity: Number(minOrderQuantity || 1),
+        allowDecimalQuantity: Boolean(allowDecimalQuantity),
+        originProvince: originProvince.trim(),
+        harvestYear: harvestYear ? Number(harvestYear) : undefined,
+        packagingOptions: cleanPackaging,
       };
 
       const headers = { Authorization: `Bearer ${userData.token}` };
@@ -490,6 +541,7 @@ const NewProduct = () => {
                   brand: brand,
                   countInStock: countInStock,
                   description: description,
+                  isAgricultural: isAgricultural,
                   onSale: editingProduct?.onSale || false,
                   onSalePercentage: editingProduct?.onSalePercentage || 0,
                   orderPeriod: editingProduct?.orderPeriod || '',
@@ -675,9 +727,154 @@ const NewProduct = () => {
                       />
                     )}
 
+                    {/* Agrícola / Cereais */}
+                    <View style={styles.switchRow}>
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={styles.switchLabel}>🌾 Produto Agrícola / Cereal?</Text>
+                        <Text style={styles.switchSubLabel}>Venda por kg/saco/tonelada (sem exigir cores ou tamanhos)</Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const next = !isAgricultural;
+                          setIsAgricultural(next);
+                          setFieldValue('isAgricultural', next);
+                        }}
+                        style={[styles.toggleBtn, isAgricultural && styles.toggleBtnActive]}
+                      >
+                        <Text style={[styles.toggleText, isAgricultural && styles.toggleTextActive]}>
+                          {isAgricultural ? 'SIM' : 'NÃO'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {isAgricultural && (
+                      <View style={{ backgroundColor: '#F0FDF4', padding: 14, borderRadius: 14, marginBottom: 16, borderWidth: 1, borderColor: '#BBF7D0' }}>
+                        <PremiumSelect
+                          icon="scale-outline"
+                          label="Unidade de Medida"
+                          selectedValue={unit}
+                          onValueChange={setUnit}
+                          items={[
+                            { label: 'Quilograma (kg)', value: 'kg' },
+                            { label: 'Saco', value: 'saco' },
+                            { label: 'Tonelada', value: 'tonelada' },
+                            { label: 'Lata', value: 'lata' },
+                            { label: 'Grama (g)', value: 'g' },
+                            { label: 'Unidade', value: 'unidade' },
+                          ]}
+                        />
+                        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.label}>Qtd. Mínima</Text>
+                            <TextInput
+                              style={[styles.input, { backgroundColor: '#FFF', paddingHorizontal: 12, borderRadius: 10, height: 44, borderWidth: 1, borderColor: '#D1FAE5' }]}
+                              value={minOrderQuantity}
+                              onChangeText={setMinOrderQuantity}
+                              keyboardType="numeric"
+                              placeholder="1"
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.label}>Ano Colheita</Text>
+                            <TextInput
+                              style={[styles.input, { backgroundColor: '#FFF', paddingHorizontal: 12, borderRadius: 10, height: 44, borderWidth: 1, borderColor: '#D1FAE5' }]}
+                              value={harvestYear}
+                              onChangeText={setHarvestYear}
+                              keyboardType="numeric"
+                              placeholder="2026"
+                            />
+                          </View>
+                        </View>
+                        <Text style={styles.label}>Província de Origem</Text>
+                        <TextInput
+                          style={[styles.input, { backgroundColor: '#FFF', paddingHorizontal: 12, borderRadius: 10, height: 44, borderWidth: 1, borderColor: '#D1FAE5', marginBottom: 10 }]}
+                          value={originProvince}
+                          onChangeText={setOriginProvince}
+                          placeholder="Ex: Zambézia, Tete, Gaza..."
+                        />
+
+                        <View style={styles.switchRow}>
+                          <Text style={styles.switchLabel}>Permitir quantidades decimais (ex: 2.5 kg)</Text>
+                          <TouchableOpacity
+                            onPress={() => setAllowDecimalQuantity(!allowDecimalQuantity)}
+                            style={[styles.toggleBtn, allowDecimalQuantity && styles.toggleBtnActive]}
+                          >
+                            <Text style={[styles.toggleText, allowDecimalQuantity && styles.toggleTextActive]}>
+                              {allowDecimalQuantity ? 'SIM' : 'NÃO'}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, marginBottom: 8 }}>
+                          <Text style={{ fontWeight: '700', color: '#166534' }}>Embalagens / Sacos</Text>
+                          <TouchableOpacity
+                            style={{ backgroundColor: '#16A34A', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 }}
+                            onPress={() => setPackagingOptions([...packagingOptions, { name: 'Saco 50 kg', unit: 'saco', weightKg: 50, price: '', stock: '10' }])}
+                          >
+                            <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 12 }}>+ Embalagem</Text>
+                          </TouchableOpacity>
+                        </View>
+
+                        {packagingOptions.map((pkg, idx) => (
+                          <View key={idx} style={{ backgroundColor: '#FFF', padding: 10, borderRadius: 10, marginBottom: 8, borderWidth: 1, borderColor: '#DCFCE7' }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                              <TextInput
+                                style={{ flex: 1, fontWeight: '700', borderBottomWidth: 1, borderColor: '#E5E7EB', paddingVertical: 4 }}
+                                placeholder="Ex: Saco 50 kg"
+                                value={pkg.name}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], name: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                              <TouchableOpacity onPress={() => setPackagingOptions(packagingOptions.filter((_, i) => i !== idx))} style={{ marginLeft: 10, justifyContent: 'center' }}>
+                                <Ionicons name="trash-outline" size={18} color="#DC2626" />
+                              </TouchableOpacity>
+                            </View>
+                            <View style={{ flexDirection: 'row', gap: 8 }}>
+                              <TextInput
+                                style={{ flex: 1, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 8, height: 36 }}
+                                placeholder="Peso kg"
+                                keyboardType="numeric"
+                                value={String(pkg.weightKg || '')}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], weightKg: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                              <TextInput
+                                style={{ flex: 1, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 8, height: 36 }}
+                                placeholder="Preço MT"
+                                keyboardType="numeric"
+                                value={String(pkg.price || '')}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], price: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                              <TextInput
+                                style={{ flex: 1, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 8, height: 36 }}
+                                placeholder="Stock"
+                                keyboardType="numeric"
+                                value={String(pkg.stock ?? '')}
+                                onChangeText={(t) => {
+                                  const next = [...packagingOptions];
+                                  next[idx] = { ...next[idx], stock: t };
+                                  setPackagingOptions(next);
+                                }}
+                              />
+                            </View>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+
                     {/* Cores */}
                     <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Cores Disponíveis *</Text>
+                      <Text style={styles.label}>Cores Disponíveis {isAgricultural ? '(Opcional)' : '*'}</Text>
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
                         {colors.map(c => {
                           const isSelected = selectedColors.some(sc => sc._id === c._id);
@@ -698,7 +895,7 @@ const NewProduct = () => {
 
                     {/* Tamanhos */}
                     <View style={styles.inputGroup}>
-                      <Text style={styles.label}>Tamanhos Disponíveis *</Text>
+                      <Text style={styles.label}>Tamanhos Disponíveis {isAgricultural ? '(Opcional)' : '*'}</Text>
                       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.optionsScroll}>
                         {sizes.map(s => {
                           const isSelected = selectedSizes.some(ss => ss._id === s._id);

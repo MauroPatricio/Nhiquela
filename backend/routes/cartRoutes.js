@@ -1,4 +1,4 @@
-﻿import express from 'express';
+import express from 'express';
 import expressAsyncHandler from 'express-async-handler';
 import Cart from '../models/CartModel.js';
 
@@ -15,14 +15,14 @@ cartRoutes.post(
         const cart = await Cart.findOne({userId});
         
         if(cart){
-            const existingProduct = cart.find(
-                (product) => product.cartItem.toString()===cartItem
+            const existingProduct = cart.products.find(
+                (product) => product.cartItem.toString()===String(cartItem)
             )
         
             if(existingProduct){
-                existingProduct.quantity += 1;
+                existingProduct.quantity += Number(quantity || 1);
             }else{
-                cart.products.push(cartItem, quantity);
+                cart.products.push({ cartItem, quantity: Number(quantity || 1) });
             }
             await cart.save();
             res.status(200).json("Produto adicionado na carinha");
@@ -55,7 +55,7 @@ cartRoutes.post(
     async (req, res) =>{
         const userId = req.params.id
         try{
-            const cart = await Cart.find({userId}).populate('products.cartItem',"_id nome name slug seller image images brand category province  description priceFromSeller comissionPercentage priceComission price countInStock rating numReviews onSale onSalePercentage isActive isGuaranteed guaranteedPeriod isOrdered orderPeriod discount color  size qualityType conditionStatus")
+            const cart = await Cart.find({userId}).populate('products.cartItem',"_id nome name slug seller image images brand category province description priceFromSeller comissionPercentage priceComission price countInStock rating numReviews onSale onSalePercentage isActive isGuaranteed guaranteedPeriod isOrdered orderPeriod discount color size qualityType conditionStatus isAgricultural unit allowDecimalQuantity minOrderQuantity packagingOptions originProvince harvestYear")
             
             res.status(200).json(cart);
         } catch(error){
@@ -72,7 +72,7 @@ cartRoutes.post('/decrement',expressAsyncHandler(
         const {userId, cartItem} = req.body;
     
         try{
-            const cart = Cart.findOne({userId});
+            const cart = await Cart.findOne({userId});
             if(!cart){
                 return res.status(404).json("Cart not found");
             }

@@ -3,18 +3,25 @@ import Product from '../models/ProductModel.js';
 import expressAsyncHandler from 'express-async-handler';
 import { isAuth, isSellerOrAdmin, isAdmin } from '../utils.js';
 import User from '../models/UserModel.js';
-import http from 'http';
-import { Server } from 'socket.io';
 import { v2 as cloudinary } from 'cloudinary';
 import crypto from 'crypto';
 import mongoose from 'mongoose';
 import Wallet from '../models/WalletModel.js';
 
+const verifyProductOwnership = async (req, product) => {
+  if (req.user?.isAdmin) return true;
+  const userIdStr = String(req.user?._id || '');
+  const prodSellerStr = String(product.seller || '');
+  if (prodSellerStr === userIdStr) return true;
+  const provider = await mongoose.model('Provider').findOne({
+    _id: product.seller,
+    $or: [{ ownerId: req.user._id }, { userId: req.user._id }],
+  }).select('_id').lean();
+  return Boolean(provider);
+};
+
 // Inicializa��o
 const productRoutes = express.Router();
-const app = express();
-const httpServer = http.Server(app);
-const io = new Server(httpServer, { cors: { origin: '*' } });
 
 // Configura��o Cloudinary
 cloudinary.config({
@@ -96,15 +103,34 @@ const getFilteredProducts = async (query, additionalFilters = {}, showAllIsActiv
   const order = query.order || '';
   const province = query.province || '';
   const searchQuery = query.query || '';
+  const isAgriculturalParam = query.isAgricultural;
+  const unitParam = query.unit || '';
+  const originProvinceParam = query.originProvince || '';
 
-  // Usar $text para pesquisa rápida (índice de texto), regex apenas como fallback
+  const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const queryFilter =
     searchQuery && searchQuery !== 'all'
-      ? { $text: { $search: searchQuery } }
+      ? {
+          $or: [
+            { nome: { $regex: escapeRegex(searchQuery), $options: 'i' } },
+            { name: { $regex: escapeRegex(searchQuery), $options: 'i' } },
+            { description: { $regex: escapeRegex(searchQuery), $options: 'i' } },
+            { originProvince: { $regex: escapeRegex(searchQuery), $options: 'i' } },
+          ],
+        }
       : {};
 
   const categoryFilter = category && category !== 'all' ? { category } : {};
   const provinceFilter = province && province !== 'all' ? { province } : {};
+  const agriFilter = isAgriculturalParam === 'true' || isAgriculturalParam === true
+    ? { isAgricultural: true }
+    : isAgriculturalParam === 'false'
+    ? { isAgricultural: false }
+    : {};
+  const unitFilter = unitParam && unitParam !== 'all' ? { unit: unitParam } : {};
+  const originProvinceFilter = originProvinceParam && originProvinceParam !== 'all'
+    ? { originProvince: { $regex: escapeRegex(originProvinceParam), $options: 'i' } }
+    : {};
   const ratingFilter = rating && rating !== 'all' ? { rating: { $gte: Number(rating) } } : {};
   const priceFilter =
     price && price !== 'all'
@@ -143,6 +169,9 @@ const getFilteredProducts = async (query, additionalFilters = {}, showAllIsActiv
       ...priceFilter,
       ...ratingFilter,
       ...provinceFilter,
+      ...agriFilter,
+      ...unitFilter,
+      ...originProvinceFilter,
       ...additionalFilters,
       ...(showAllIsActive ? {} : { isActive: true }),
       ...(activeProviderIds ? { seller: { $in: activeProviderIds } } : {})
@@ -279,11 +308,22 @@ productRoutes.get('/bycategory', async (req, res) => {
           products: {
             $push: {
               _id: '$_id',
+              nome: '$nome',
               name: '$name',
               slug: '$slug',
               description: '$description',
               image: '$image',
               price: '$price',
+              countInStock: '$countInStock',
+              onSale: '$onSale',
+              discount: '$discount',
+              isAgricultural: '$isAgricultural',
+              unit: '$unit',
+              minOrderQuantity: '$minOrderQuantity',
+              allowDecimalQuantity: '$allowDecimalQuantity',
+              packagingOptions: '$packagingOptions',
+              originProvince: '$originProvince',
+              harvestYear: '$harvestYear',
               isActive: '$isActive',
               seller: '$sellerDetails',
               isSellerOpen: { $ifNull: ['$sellerUserDetails.seller.openstore', true] }
@@ -311,6 +351,7 @@ productRoutes.post('/:id/reviews', isAuth, expressAsyncHandler(async (req, res) 
       }
 
       const review = {
+        user: req.user._id,
         name: req.user.name,
         rating: Number(req.body.rating),
         comment: req.body.comment,
@@ -397,41 +438,72 @@ productRoutes.get('/onsale', expressAsyncHandler(async (req, res) => {
 // PUT /products/:id  (atualiza produto)
 productRoutes.put('/:id', isAuth, isSellerOrAdmin, expressAsyncHandler(async (req, res) => {
   try {
-      const comissionPercentage = parseFloat(process.env.COMISSION_PRICE) || 0.3;
-      const priceFromSeller = parseFloat(req.body.price);
-      const priceComission = 0;
-      const price = priceFromSeller;
-
     const product = await Product.findById(req.params.id);
-    if (!product) return res.status(404).send({ message: 'Produto no encontrado' });
+    if (!product) return res.status(404).send({ message: 'Produto não encontrado' });
+
+    const isOwner = await verifyProductOwnership(req, product);
+    if (!isOwner) {
+      return res.status(403).send({ message: 'Sem permissão para editar este produto.' });
+    }
+
+    const comissionPercentage = parseFloat(process.env.COMISSION_PRICE) || 0.3;
+    const priceFromSeller = req.body.price !== undefined ? parseFloat(req.body.price) : Number(product.priceFromSeller ?? product.price);
+    const countInStockVal = req.body.countInStock !== undefined ? Number(req.body.countInStock) : Number(product.countInStock);
+    const minOrderQtyVal = req.body.minOrderQuantity !== undefined ? Number(req.body.minOrderQuantity) : Number(product.minOrderQuantity || 1);
+
+    if (isNaN(priceFromSeller) || priceFromSeller < 0) {
+      return res.status(400).send({ message: 'O preço deve ser um valor válido não negativo.' });
+    }
+    if (isNaN(countInStockVal) || countInStockVal < 0) {
+      return res.status(400).send({ message: 'O estoque deve ser um valor válido não negativo.' });
+    }
+    if (isNaN(minOrderQtyVal) || minOrderQtyVal <= 0) {
+      return res.status(400).send({ message: 'A quantidade mínima deve ser maior que zero.' });
+    }
 
     const cleanProvince = (req.body.province && mongoose.Types.ObjectId.isValid(req.body.province))
       ? req.body.province
-      : null;
+      : product.province;
 
-    if (req.body.onSale) {
-      const discount = price * (req.body.onSalePercentage / 100);
-      const sellerEarningsAfterDiscount = price - discount;
+    const { seller, rating, numReviews, reviews, ...safeBody } = req.body;
+    const resolvedNome = (safeBody.nome || safeBody.name || product.nome || '').trim();
+    const resolvedName = (safeBody.name || safeBody.nome || product.name || '').trim();
+    const resolvedBrand = (safeBody.brand || product.brand || (safeBody.isAgricultural || product.isAgricultural ? 'Produção Local' : 'Genérico')).trim();
+
+    if (safeBody.onSale) {
+      const pct = Number(safeBody.onSalePercentage || 0);
+      const discount = priceFromSeller * (pct / 100);
+      const finalPrice = priceFromSeller - discount;
 
       Object.assign(product, {
-        ...req.body,
+        ...safeBody,
+        nome: resolvedNome,
+        name: resolvedName,
+        brand: resolvedBrand,
         province: cleanProvince,
+        countInStock: countInStockVal,
+        minOrderQuantity: minOrderQtyVal,
         priceFromSeller,
-        priceComission,
-        price,
+        priceComission: 0,
+        price: finalPrice,
         comissionPercentage,
         discount,
         onSale: true,
-        onSalePercentage: req.body.onSalePercentage,
-        sellerEarningsAfterDiscount,
+        onSalePercentage: pct,
+        sellerEarningsAfterDiscount: finalPrice,
       });
     } else {
       Object.assign(product, {
-        ...req.body,
+        ...safeBody,
+        nome: resolvedNome,
+        name: resolvedName,
+        brand: resolvedBrand,
         province: cleanProvince,
+        countInStock: countInStockVal,
+        minOrderQuantity: minOrderQtyVal,
         priceFromSeller,
-        priceComission,
-        price,
+        priceComission: 0,
+        price: priceFromSeller,
         comissionPercentage,
         discount: 0,
         onSale: false,
@@ -441,7 +513,8 @@ productRoutes.put('/:id', isAuth, isSellerOrAdmin, expressAsyncHandler(async (re
     }
 
     await product.save();
-    io.emit('newProduct', product); // notifica clientes
+    const appIo = req.app.get('io');
+    if (appIo) appIo.emit('newProduct', product);
     res.send({ message: 'Produto atualizado com Sucesso', product });
   } catch (error) {
     const errorMessage = error.response?.data?.message || error.message || 'Erro ao salvar o produto.';
@@ -458,10 +531,16 @@ productRoutes.delete(
   expressAsyncHandler(async (req, res) => {
     try {
       const product = await Product.findById(req.params.id);
-      if (!product) return res.status(404).send({ message: 'Produto no encontrado' });
+      if (!product) return res.status(404).send({ message: 'Produto não encontrado' });
+
+      const isOwner = await verifyProductOwnership(req, product);
+      if (!isOwner) {
+        return res.status(403).send({ message: 'Sem permissão para remover este produto.' });
+      }
 
       await product.deleteOne();
-      io.emit('productDeleted', { _id: req.params.id });
+      const appIo = req.app.get('io');
+      if (appIo) appIo.emit('productDeleted', { _id: req.params.id });
       res.send({ message: 'Produto removido com sucesso' });
     } catch (error) {
       res.status(500).send({ message: 'Erro ao remover o produto', error });
@@ -473,18 +552,36 @@ productRoutes.delete(
 productRoutes.post('/', isAuth, isSellerOrAdmin, expressAsyncHandler(async (req, res) => {
   try {
     if (!req.body.image) {
-      return res.status(400).send({ message: 'A imagem do produto  obrigatria' });
+      return res.status(400).send({ message: 'A imagem do produto é obrigatória' });
     }
 
-      const comission_price = parseFloat(process.env.COMISSION_PRICE) || 0.3;
-      const priceFromSeller = parseFloat(req.body.price);
-      // The commission is deducted later from the seller's wallet, so the selling price is the same as the seller's price
-      const priceComission = 0; 
-      const priceWithComission = priceFromSeller;
+    const comission_price = parseFloat(process.env.COMISSION_PRICE) || 0.3;
+    const priceFromSeller = parseFloat(req.body.price);
+    const countInStockVal = req.body.countInStock !== undefined ? Number(req.body.countInStock) : 0;
+    const minOrderQtyVal = req.body.minOrderQuantity !== undefined ? Number(req.body.minOrderQuantity) : 1;
+
+    if (isNaN(priceFromSeller) || priceFromSeller < 0) {
+      return res.status(400).send({ message: 'O preço deve ser um valor válido não negativo.' });
+    }
+    if (isNaN(countInStockVal) || countInStockVal < 0) {
+      return res.status(400).send({ message: 'O estoque deve ser um valor válido não negativo.' });
+    }
+    if (isNaN(minOrderQtyVal) || minOrderQtyVal <= 0) {
+      return res.status(400).send({ message: 'A quantidade mínima deve ser maior que zero.' });
+    }
 
     const user = await User.findById(req.user._id);
-    const provider = await mongoose.model('Provider').findOne({ $or: [{ ownerId: req.user._id }, { userId: req.user._id }] });
-    
+    const ProviderModel = mongoose.model('Provider');
+    let provider = null;
+    if (req.user.isAdmin && req.body.seller && mongoose.Types.ObjectId.isValid(req.body.seller)) {
+      provider = await ProviderModel.findOne({
+        $or: [{ _id: req.body.seller }, { userId: req.body.seller }, { ownerId: req.body.seller }],
+      });
+    }
+    if (!provider) {
+      provider = await ProviderModel.findOne({ $or: [{ ownerId: req.user._id }, { userId: req.user._id }] });
+    }
+
     if (!provider) {
       return res.status(400).send({ message: 'Provider profile not found for this user.' });
     }
@@ -497,36 +594,48 @@ productRoutes.post('/', isAuth, isSellerOrAdmin, expressAsyncHandler(async (req,
       ? req.body.province
       : null;
 
+    const { seller, rating, numReviews, reviews, ...safeBody } = req.body;
+    const resolvedNome = (safeBody.nome || safeBody.name || '').trim();
+    const resolvedName = (safeBody.name || safeBody.nome || '').trim();
+    const resolvedBrand = (safeBody.brand || '').trim() || (safeBody.isAgricultural ? 'Produção Local' : 'Genérico');
+
     const newProduct = new Product({
-      ...req.body,
+      ...safeBody,
+      nome: resolvedNome,
+      name: resolvedName,
+      brand: resolvedBrand,
+      description: safeBody.description || resolvedNome,
       province: cleanProvince,
       seller: provider._id,
       priceFromSeller,
-      priceComission,
-      price: priceWithComission,
+      priceComission: 0,
+      price: priceFromSeller,
+      countInStock: countInStockVal,
+      minOrderQuantity: minOrderQtyVal,
       comissionPercentage: comission_price,
-      isActive: user.isApproved,
+      isActive: req.user.isAdmin ? true : user.isApproved,
       isSellerOpen: user.seller?.openstore !== false,
       slug: crypto.randomBytes(3).toString('hex'),
-      productType: req.body.productType || 'PHYSICAL',
-      digitalType: req.body.digitalType || 'KEY',
-      digitalDeliveryMode: req.body.digitalDeliveryMode || 'AUTOMATIC',
-      digitalInstructions: req.body.digitalInstructions || '',
+      productType: safeBody.productType || 'PHYSICAL',
+      digitalType: safeBody.digitalType || 'KEY',
+      digitalDeliveryMode: safeBody.digitalDeliveryMode || 'AUTOMATIC',
+      digitalInstructions: safeBody.digitalInstructions || '',
       digitalStockKeys: initialKeys,
     });
 
-    if (req.body.productType === 'DIGITAL' && req.body.digitalDeliveryMode === 'AUTOMATIC' && initialKeys.length > 0) {
+    if (safeBody.productType === 'DIGITAL' && safeBody.digitalDeliveryMode === 'AUTOMATIC' && initialKeys.length > 0) {
       newProduct.countInStock = initialKeys.length;
     }
 
-      if (req.body.onSale) {
-        newProduct.discount = priceFromSeller * (req.body.onSalePercentage / 100);
-        newProduct.price = priceFromSeller - newProduct.discount;
-        newProduct.sellerEarningsAfterDiscount = newProduct.price; // commission deducted from wallet later
-      }
+    if (safeBody.onSale) {
+      newProduct.discount = priceFromSeller * (Number(safeBody.onSalePercentage || 0) / 100);
+      newProduct.price = priceFromSeller - newProduct.discount;
+      newProduct.sellerEarningsAfterDiscount = newProduct.price;
+    }
 
     const product = await newProduct.save();
-    io.emit('newProduct', product); // notifica clientes
+    const appIo = req.app.get('io');
+    if (appIo) appIo.emit('newProduct', product);
     res.send({ message: 'Produto criado', product });
   } catch (error) {
     res.status(500).send({ message: 'Erro no servidor', error: error.message });
@@ -625,13 +734,19 @@ productRoutes.patch(
       const product = await Product.findById(req.params.id);
       if (!product) return res.status(404).send({ message: 'Produto n�o encontrado' });
 
+      const isOwner = await verifyProductOwnership(req, product);
+      if (!isOwner) {
+        return res.status(403).send({ message: 'Sem permissão para alterar este produto.' });
+      }
+
       // Alterna o status
       product.isActive = !product.isActive;
 
       await product.save();
 
       // Notifica clientes via socket.io
-      io.emit('productStatusChanged', { _id: product._id, isActive: product.isActive });
+      const appIo = req.app.get('io');
+      if (appIo) appIo.emit('productStatusChanged', { _id: product._id, isActive: product.isActive });
 
       res.status(200).send({
         message: `Produto ${product.isActive ? 'ativado' : 'desativado'} com sucesso`,

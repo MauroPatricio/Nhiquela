@@ -37,6 +37,7 @@ export default function ProductDetailScreen() {
   const [relatedProducts, setRelatedProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [quantity, setQuantity] = useState(1);
+  const [selectedPackaging, setSelectedPackaging] = useState(null);
 
   const [etaData, setEtaData] = useState({
     loading: false,
@@ -53,6 +54,14 @@ export default function ProductDetailScreen() {
       try {
         const { data } = await api.get(`/products/${id}`);
         setProduct(data);
+        const minQtyInit = Math.max(0.1, Number(data.minOrderQuantity || 1));
+        setQuantity(minQtyInit);
+        if (data.packagingOptions && data.packagingOptions.length > 0) {
+          const defaultOpt = data.packagingOptions.find(p => p.isDefault) || data.packagingOptions[0];
+          setSelectedPackaging(defaultOpt);
+        } else {
+          setSelectedPackaging(null);
+        }
 
         // Buscar produtos relacionados
         const relRes = await api.get(`/products?category=${data.category?._id || data.category}&limit=4`);
@@ -195,29 +204,72 @@ export default function ProductDetailScreen() {
     : { _id: product.seller || 'seller_default', name: product.vendor || 'Nhiquela Partner' };
 
   const isDigital = product.productType === 'DIGITAL';
-  const sellerOpen = isStoreOpen(product.seller);
+  const isAgricultural = product.isAgricultural || Boolean(product.packagingOptions && product.packagingOptions.length > 0) || ['kg', 't', 'saco', 'tonelada', 'lata'].includes(product.unit);
+  const sellerOpen = isStoreOpen(product) || isStoreOpen(product.seller);
+
+  // Preço atual considera a embalagem selecionada ou o preço base do produto
+  const activePrice = selectedPackaging ? Number(selectedPackaging.price) : Number(product.price || 0);
+  const activeStock = selectedPackaging && typeof selectedPackaging.stock === 'number' ? selectedPackaging.stock : product.countInStock;
+  const allowDecimals = Boolean(product.allowDecimalQuantity && !selectedPackaging);
+  const qtyStep = allowDecimals ? 0.5 : 1;
+  const minQty = Math.max(allowDecimals ? 0.5 : 1, Number(product.minOrderQuantity || 1));
+
+  const currentSellerId = useSelector((state) => state.basket?.currentSellerId);
 
   const handleAddToCart = () => {
     if (!sellerOpen) {
       toast.error(t('productDetail.storeClosedToast'));
-      return;
+      return false;
     }
 
-    for (let i = 0; i < quantity; i++) {
-      dispatch(addToBasket({
-        _id: product._id,
-        name: product.nome || product.name,
-        price: Number(product.price || 0),
-        image: getProductImageUrl(product),
-        seller: sellerObj,
-        onSale: Boolean(product.onSale),
-        discount: Number(product.discount || 0),
-        priceFromSeller: Number(product.priceFromSeller || product.price || 0),
-        productType: isDigital ? 'DIGITAL' : 'PHYSICAL',
-        digitalType: product.digitalType || 'KEY',
-      }));
+    if (activeStock !== undefined && activeStock <= 0) {
+      toast.error('Este produto ou embalagem encontra-se sem stock de momento.');
+      return false;
     }
-    toast.success(`${quantity}x "${product.nome || product.name}" ${t('productDetail.addedToCartToast')}`);
+
+    if (activeStock !== undefined && quantity > activeStock) {
+      toast.warning(`Apenas ${activeStock} ${selectedPackaging ? selectedPackaging.name : product.unit || 'unidades'} disponíveis em stock.`);
+      return false;
+    }
+
+    if (quantity < minQty) {
+      toast.warning(`A quantidade mínima para este produto é de ${minQty} ${selectedPackaging ? selectedPackaging.name : product.unit || 'unidades'}.`);
+      return false;
+    }
+
+    if (currentSellerId && String(currentSellerId) !== String(sellerObj._id)) {
+      toast.warning('Só pode adicionar produtos do mesmo fornecedor no carrinho.');
+      return false;
+    }
+
+    dispatch(addToBasket({
+      _id: product._id,
+      name: selectedPackaging ? `${product.nome || product.name} (${selectedPackaging.name})` : (product.nome || product.name),
+      price: activePrice,
+      quantity: Number(quantity),
+      image: getProductImageUrl(product),
+      seller: sellerObj,
+      onSale: Boolean(product.onSale),
+      discount: Number(product.discount || 0),
+      priceFromSeller: Number(product.priceFromSeller || activePrice),
+      sellerEarningsAfterDiscount: Number(product.sellerEarningsAfterDiscount || activePrice),
+      productType: isDigital ? 'DIGITAL' : 'PHYSICAL',
+      digitalType: product.digitalType || 'KEY',
+      unit: selectedPackaging?.unit || product.unit || 'kg',
+      isAgricultural: isAgricultural,
+      minOrderQuantity: minQty,
+      allowDecimalQuantity: allowDecimals,
+      countInStock: activeStock,
+      packagingOption: selectedPackaging ? {
+        name: selectedPackaging.name,
+        unit: selectedPackaging.unit || product.unit || 'kg',
+        weightKg: selectedPackaging.weightKg,
+        price: selectedPackaging.price
+      } : null
+    }));
+
+    toast.success(`${quantity}x "${selectedPackaging ? `${product.nome || product.name} (${selectedPackaging.name})` : (product.nome || product.name)}" ${t('productDetail.addedToCartToast')}`);
+    return true;
   };
 
   const handleBuyNow = () => {
@@ -225,8 +277,9 @@ export default function ProductDetailScreen() {
       toast.error(t('productDetail.storeClosedToast'));
       return;
     }
-    handleAddToCart();
-    navigate('/shop/cart');
+    if (handleAddToCart()) {
+      navigate('/shop/cart');
+    }
   };
 
   return (
@@ -288,7 +341,9 @@ export default function ProductDetailScreen() {
               <div className="d-flex align-items-center gap-3 mb-3">
                 <span className="text-warning fw-bold"><FontAwesomeIcon icon={faStar} /> {product.rating || '4.8'}</span>
                 <span className="text-muted">•</span>
-                <span className="text-success fw-bold"><FontAwesomeIcon icon={faCheckCircle} /> {product.countInStock > 0 ? t('productDetail.inStock') : t('productDetail.available')}</span>
+                <span className={`${activeStock === undefined || activeStock > 0 ? 'text-success' : 'text-danger'} fw-bold`}>
+                  <FontAwesomeIcon icon={faCheckCircle} /> {activeStock === undefined ? t('productDetail.available') : activeStock > 0 ? t('productDetail.inStock') : 'Esgotado'}
+                </span>
                 {isDigital && (
                   <>
                     <span className="text-muted">•</span>
@@ -298,16 +353,52 @@ export default function ProductDetailScreen() {
               </div>
 
               {/* Preço */}
-              <div className="d-flex align-items-baseline gap-3 mb-4">
+              <div className="d-flex align-items-baseline gap-3 mb-3">
                 <span className="display-6 fw-black text-primary-custom">
-                  {Number(product.price || 0).toLocaleString('pt-PT')} MT
+                  {activePrice.toLocaleString('pt-PT')} MT
                 </span>
+                {selectedPackaging ? (
+                  <span className="badge bg-light text-muted border px-2 py-1 small">
+                    por {selectedPackaging.name}
+                  </span>
+                ) : product.unit ? (
+                  <span className="text-muted fw-bold">/ {product.unit}</span>
+                ) : null}
                 {product.discount > 0 && (
-                  <span className="text-muted text-decoration-line-through fs-5">
-                    {(product.price + product.discount).toLocaleString('pt-PT')} MT
+                  <span className="text-muted text-decoration-line-through fs-5 ms-2">
+                    {(activePrice + product.discount).toLocaleString('pt-PT')} MT
                   </span>
                 )}
               </div>
+
+              {/* SELETOR DE EMBALAGEM AGRÍCOLA (Se existirem opções cadastradas) */}
+              {product.packagingOptions && product.packagingOptions.length > 0 && (
+                <div className="mb-4 p-3 bg-light rounded-4 border">
+                  <div className="fw-bold text-dark mb-2 small text-uppercase d-flex align-items-center gap-2">
+                    <span>🌾 Formato & Embalagem Agrícola</span>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    {product.packagingOptions.map((opt, oIdx) => {
+                      const isSelected = selectedPackaging && selectedPackaging.name === opt.name;
+                      return (
+                        <button
+                          key={oIdx}
+                          type="button"
+                          className={`btn btn-sm rounded-pill px-3 py-2 fw-bold transition-all ${
+                            isSelected
+                              ? 'bg-primary-custom text-white shadow-sm'
+                              : 'btn-outline-secondary bg-white text-dark'
+                          }`}
+                          onClick={() => setSelectedPackaging(opt)}
+                        >
+                          {opt.name} — {Number(opt.price).toLocaleString('pt-PT')} MT
+                          {opt.stock !== undefined && opt.stock <= 0 ? ' (Esgotado)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Caixa Informativa de Entrega/Disponibilização */}
               {isDigital ? (
@@ -370,10 +461,16 @@ export default function ProductDetailScreen() {
                       <div className="fw-bold text-success">{product.guaranteedPeriod || 'Garantia incluída'}</div>
                     </div>
                   )}
-                  {!isDigital && product.countInStock !== undefined && (
+                  {!isDigital && activeStock !== undefined && (
                     <div className="col-6">
                       <span className="text-muted">{t('productDetail.availability')}:</span>
-                      <div className="fw-bold text-dark">{product.countInStock} unidades em stock</div>
+                      <div className="fw-bold text-dark">{activeStock} {selectedPackaging ? selectedPackaging.unit || product.unit || 'unidades' : product.unit || 'unidades'} em stock</div>
+                    </div>
+                  )}
+                  {product.originProvince && (
+                    <div className="col-6">
+                      <span className="text-muted">Origem:</span>
+                      <div className="fw-bold text-dark">{product.originProvince}{product.harvestYear ? ` (${product.harvestYear})` : ''}</div>
                     </div>
                   )}
                   {isDigital && product.digitalType && (
@@ -398,26 +495,39 @@ export default function ProductDetailScreen() {
               {/* Seletor de Quantidade */}
               <div className="d-flex align-items-center gap-3 mb-4">
                 <span className="fw-bold text-dark small">{t('productDetail.quantity')}</span>
-                <div className="input-group" style={{ width: '130px' }}>
+                <div className="input-group" style={{ width: '150px' }}>
                   <button 
                     className="btn btn-outline-secondary rounded-start-pill"
-                    onClick={() => setQuantity(Math.max(1, quantity - 1))}
+                    onClick={() => setQuantity(Math.round(Math.max(minQty, quantity - qtyStep) * 100) / 100)}
                   >
                     <FontAwesomeIcon icon={faMinus} />
                   </button>
                   <input 
-                    type="text" 
+                    type="number"
+                    step={qtyStep}
+                    min={minQty}
+                    max={activeStock || undefined}
                     className="form-control text-center border-secondary fw-bold" 
-                    value={quantity} 
-                    readOnly 
+                    value={quantity}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      if (!Number.isFinite(val)) return;
+                      const capped = activeStock !== undefined ? Math.min(val, activeStock) : val;
+                      setQuantity(Math.max(minQty, capped));
+                    }}
                   />
                   <button 
                     className="btn btn-outline-secondary rounded-end-pill"
-                    onClick={() => setQuantity(quantity + 1)}
+                    onClick={() => {
+                      const next = Math.round((quantity + qtyStep) * 100) / 100;
+                      setQuantity(activeStock !== undefined ? Math.min(next, activeStock) : next);
+                    }}
+                    disabled={activeStock !== undefined && quantity >= activeStock}
                   >
                     <FontAwesomeIcon icon={faPlus} />
                   </button>
                 </div>
+                {minQty > 1 && <small className="text-muted">Mín: {minQty} {selectedPackaging?.unit || product.unit || ''}</small>}
               </div>
             </div>
 

@@ -55,15 +55,13 @@ import DocumentUploadScreen from './screens/DocumentUploadScreen';
 import OnboardingScreen from './screens/OnboardingScreen';
 import TripChatScreen from './screens/TripChatScreen';
 import OrderChat from './screens/OrderChat';
+import PwaMobileShell from './components/PwaMobileShell';
 
 // --- NAVIGATION REF ---
 export const navigationRef = createNavigationContainerRef();
 const Stack = createNativeStackNavigator();
 
-export default function App() {
-  const responseListener = useRef();
-
-  // Handler de notificações
+if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
@@ -72,17 +70,19 @@ export default function App() {
       shouldSetBadge: true,
     }),
   });
+}
 
-
-  Notifications.setNotificationChannelAsync('default', {
-    name: 'default',
-    importance: Notifications.AndroidImportance.HIGH,
-  });
-
+export default function App() {
+  const responseListener = useRef();
 
   // Criar canal Android
   useEffect(() => {
     if (Platform.OS === 'android') {
+      Notifications.setNotificationChannelAsync('default', {
+        name: 'default',
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+
       Notifications.setNotificationChannelAsync('order-updates', {
         name: 'Atualizações de Pedido',
         importance: Notifications.AndroidImportance.HIGH,
@@ -104,6 +104,8 @@ export default function App() {
 
   // Listener → abre a página ao clicar na notificação
   useEffect(() => {
+    if (Platform.OS === 'web') return undefined;
+
     responseListener.current = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data;
       if (navigationRef.isReady() && data.orderId) {
@@ -141,6 +143,8 @@ export default function App() {
 
   // Registar token do dispositivo
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+
     const registerToken = async () => {
       const deviceToken = await registerForPushNotificationsAsync();
       if (deviceToken) {
@@ -208,23 +212,29 @@ export default function App() {
     return false;
   };
 
-  const forceUpdate = appConfig && isVersionObsolete(currentVersion, appConfig.minAppVersionClient);
+  const forceUpdate =
+    Platform.OS !== 'web' &&
+    appConfig &&
+    isVersionObsolete(currentVersion, appConfig.minAppVersionClient);
   const inMaintenance = appConfig && appConfig.isMaintenanceModeClient;
 
   // Render a proper Loading ActivityIndicator instead of a white blank screen (return null)
   if (configLoading || isFirstLaunch === null) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' }}>
-        <StatusBar style="dark" />
-        <ActivityIndicator size="large" color="#6f42c1" />
-      </View>
+      <PwaMobileShell appName="Nhiquela" subtitle="Adicione ao Ecrã Inicial do seu iPhone para usar como aplicativo">
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' }}>
+          <StatusBar style="dark" />
+          <ActivityIndicator size="large" color="#6f42c1" />
+        </View>
+      </PwaMobileShell>
     );
   }
 
   // Ecrã de bloqueio
   if (!configLoading && (forceUpdate || inMaintenance)) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#fff' }}>
+      <PwaMobileShell appName="Nhiquela" subtitle="Adicione ao Ecrã Inicial do seu iPhone para usar como aplicativo">
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, backgroundColor: '#fff' }}>
         <StatusBar style="dark" />
         <View style={{ width: 100, height: 100, borderRadius: 50, backgroundColor: forceUpdate ? '#E3F2FD' : '#FFF3E0', justifyContent: 'center', alignItems: 'center', marginBottom: 20 }}>
            <Text style={{ fontSize: 40 }}>{forceUpdate ? '🚀' : '🔧'}</Text>
@@ -246,12 +256,14 @@ export default function App() {
             </View>
           </View>
         )}
-      </View>
+        </View>
+      </PwaMobileShell>
     );
   }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <PwaMobileShell appName="Nhiquela" subtitle="Adicione ao Ecrã Inicial do seu iPhone para usar como aplicativo">
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <ToastProvider
         placement="top"
         duration={4000}
@@ -313,7 +325,10 @@ export default function App() {
             <NavigationContainer 
                 ref={navigationRef}
                 linking={{
-                  prefixes: ['nhiquela://'],
+                  prefixes: [
+                    'nhiquela://',
+                    ...(Platform.OS === 'web' && typeof window !== 'undefined' ? [window.location.origin] : []),
+                  ],
                   config: {
                     screens: {
                       OrderDetailsScreen: 'order/:orderId',
@@ -371,15 +386,15 @@ export default function App() {
 
       </ToastProvider>
       <FlashMessage position="top" />
-    </GestureHandlerRootView>
+      </GestureHandlerRootView>
+    </PwaMobileShell>
   );
 }
 
 // Push Notifications
 
 async function registerForPushNotificationsAsync() {
-  if (!Device.isDevice) {
-    alert('Push notifications só funcionam em dispositivos físicos!');
+  if (Platform.OS === 'web' || !Device.isDevice) {
     return null;
   }
 

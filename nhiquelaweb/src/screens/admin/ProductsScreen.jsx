@@ -11,7 +11,7 @@ export default function ProductsScreen() {
   const [loading, setLoading] = useState(true);
 
   const [categoriesList, setCategoriesList] = useState([]);
-  const [provincesList] = useState(['Maputo Cidade', 'Maputo Província', 'Gaza', 'Inhambane', 'Sofala', 'Manica', 'Tete', 'Zambézia', 'Nampula', 'Cabo Delgado', 'Niassa']);
+  const [provincesList, setProvincesList] = useState([]);
   
   const [availableColors, setAvailableColors] = useState([]);
   const [availableSizes, setAvailableSizes] = useState([]);
@@ -23,17 +23,23 @@ export default function ProductsScreen() {
 
   const fetchData = async () => {
     try {
-      const [prodRes, catRes, colRes, sizeRes, supRes] = await Promise.all([
+      const [prodRes, catRes, colRes, sizeRes, supRes, provRes] = await Promise.all([
         api.get('/products/admin/all'),
         api.get('/categories').catch(() => ({ data: [] })),
         api.get('/colors').catch(() => ({ data: [] })),
         api.get('/sizes').catch(() => ({ data: [] })),
-        api.get('/users/sellers').catch(() => ({ data: { sellers: [] } }))
+        api.get('/users/sellers').catch(() => ({ data: { sellers: [] } })),
+        api.get('/provinces').catch(() => ({ data: [] }))
       ]);
       setProducts(prodRes.data.products || []);
-      setCategoriesList(catRes.data.categories ? catRes.data.categories.map(c => c.name) : ['Mercearia Básica', 'Bebidas']);
-      setAvailableColors(colRes.data.colors ? colRes.data.colors.map(c => c.name) : ['Preto', 'Branco']);
-      setAvailableSizes(sizeRes.data.sizes ? sizeRes.data.sizes.map(s => s.name) : ['P', 'M', 'G', 'Único']);
+      const cats = Array.isArray(catRes.data) ? catRes.data : (catRes.data?.categories || []);
+      setCategoriesList(cats);
+      const cols = Array.isArray(colRes.data) ? colRes.data : (colRes.data?.colors || []);
+      setAvailableColors(cols);
+      const sizes = Array.isArray(sizeRes.data) ? sizeRes.data : (sizeRes.data?.sizes || []);
+      setAvailableSizes(sizes);
+      const provs = Array.isArray(provRes.data) ? provRes.data : (provRes.data?.provinces || []);
+      setProvincesList(provs);
       setSuppliersList(supRes.data.sellers || []);
     } catch (error) {
       toast.error('Erro ao carregar dados dos produtos');
@@ -46,7 +52,8 @@ export default function ProductsScreen() {
   const [currentId, setCurrentId] = useState(null);
   const [formData, setFormData] = useState({ 
     nome: '', name: '', brand: '', category: '', province: '', price: '', countInStock: '', description: '', image: '', seller: '',
-    color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: ''
+    color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: '',
+    isAgricultural: false, unit: 'kg', minOrderQuantity: 1, allowDecimalQuantity: false, originProvince: '', harvestYear: new Date().getFullYear(), packagingOptions: []
   });
   
   const [showModal, setShowModal] = useState(false);
@@ -90,9 +97,6 @@ export default function ProductsScreen() {
     } catch (error) {
       console.error(error);
       toast.error('Falha no upload. Verifique se o backend suporta a rota /upload.');
-      // Fallback para mock visual caso o backend falhe
-      const fakeUrl = URL.createObjectURL(file);
-      setFormData(prev => ({ ...prev, image: fakeUrl }));
     } finally {
       setUploadingImage(false);
     }
@@ -109,19 +113,27 @@ export default function ProductsScreen() {
       setCurrentId(product._id || product.id);
       setFormData({ 
         ...product,
-        category: typeof product.category === 'object' ? (product.category?.name || product.category?.nome || product.category?._id || '') : product.category,
-        brand: typeof product.brand === 'object' ? (product.brand?.name || product.brand?.nome || product.brand?._id || '') : product.brand,
-        province: typeof product.province === 'object' ? (product.province?.name || product.province?.nome || product.province?._id || '') : product.province,
+        category: typeof product.category === 'object' ? (product.category?._id || '') : (product.category || ''),
+        brand: typeof product.brand === 'object' ? (product.brand?.name || product.brand?.nome || product.brand?._id || '') : (product.brand || ''),
+        province: typeof product.province === 'object' ? (product.province?._id || '') : (product.province || ''),
         seller: typeof product.seller === 'object' ? (product.seller?._id || '') : (product.seller || ''),
-        color: Array.isArray(product.color) ? product.color.map(c => typeof c === 'object' ? (c.name || c.nome || c._id) : c) : [],
-        size: Array.isArray(product.size) ? product.size.map(s => typeof s === 'object' ? (s.name || s.nome || s._id) : s) : [],
+        color: Array.isArray(product.color) ? product.color.map(c => typeof c === 'object' ? (c._id || c.name) : c) : [],
+        size: Array.isArray(product.size) ? product.size.map(s => typeof s === 'object' ? (s._id || s.name) : s) : [],
+        isAgricultural: Boolean(product.isAgricultural),
+        unit: product.unit || 'kg',
+        minOrderQuantity: product.minOrderQuantity || 1,
+        allowDecimalQuantity: Boolean(product.allowDecimalQuantity),
+        originProvince: product.originProvince || '',
+        harvestYear: product.harvestYear || new Date().getFullYear(),
+        packagingOptions: Array.isArray(product.packagingOptions) ? product.packagingOptions : [],
       });
     } else {
       setIsEditing(false);
       setCurrentId(null);
       setFormData({ 
         nome: '', name: '', brand: '', category: '', province: '', price: '', countInStock: '', description: '', image: '', seller: '',
-        color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: ''
+        color: [], size: [], onSale: false, onSalePercentage: '', isOrdered: false, orderPeriod: '', isGuaranteed: false, guaranteedPeriod: '',
+        isAgricultural: false, unit: 'kg', minOrderQuantity: 1, allowDecimalQuantity: false, originProvince: '', harvestYear: new Date().getFullYear(), packagingOptions: []
       });
     }
     setShowModal(true);
@@ -142,25 +154,56 @@ export default function ProductsScreen() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!formData.nome || !formData.price || !formData.category || !formData.province) {
-      return toast.error('Nome (PT), Preço, Categoria e Província são obrigatórios.');
+    if (!formData.nome || !formData.price || !formData.category) {
+      return toast.error('Nome (PT), Preço e Categoria são obrigatórios.');
     }
-    if (formData.color.length === 0 || formData.size.length === 0) {
-      return toast.error('Deve selecionar pelo menos uma cor e um tamanho.');
+    if (!formData.isAgricultural && (formData.color.length === 0 || formData.size.length === 0)) {
+      return toast.error('Deve selecionar pelo menos uma cor e um tamanho (ou marcar como Produto Agrícola/Cereal).');
     }
+
+    const cleanPackaging = Array.isArray(formData.packagingOptions)
+      ? formData.packagingOptions
+          .filter(opt => opt.name && Number(opt.price) > 0)
+          .map((opt, idx) => ({
+            name: opt.name.trim(),
+            unit: opt.unit || formData.unit || 'kg',
+            weightKg: Number(opt.weightKg || 1),
+            price: Number(opt.price || 0),
+            stock: Number(opt.stock || 0),
+            isDefault: idx === 0
+          }))
+      : [];
+
+    const payload = {
+      ...formData,
+      name: (formData.name || '').trim() || formData.nome.trim(),
+      nome: formData.nome.trim(),
+      brand: (formData.brand || '').trim() || (formData.isAgricultural ? 'Produção Local' : 'Genérico'),
+      price: Number(formData.price || 0),
+      countInStock: Number(formData.countInStock || 0),
+      province: formData.province || undefined,
+      seller: formData.seller || undefined,
+      isAgricultural: Boolean(formData.isAgricultural),
+      unit: formData.unit || 'kg',
+      minOrderQuantity: Number(formData.minOrderQuantity || 1),
+      allowDecimalQuantity: Boolean(formData.allowDecimalQuantity),
+      originProvince: formData.originProvince || '',
+      harvestYear: formData.harvestYear ? Number(formData.harvestYear) : undefined,
+      packagingOptions: cleanPackaging,
+    };
     
     try {
       if (isEditing) {
-        await api.put(`/products/${currentId}`, formData);
+        await api.put(`/products/${currentId}`, payload);
         toast.success('Produto atualizado com sucesso!');
       } else {
-        await api.post('/products', formData);
+        await api.post('/products', payload);
         toast.success('Produto criado com sucesso!');
       }
       fetchData();
       handleCloseModal();
     } catch (error) {
-      toast.error('Erro ao guardar o produto');
+      toast.error(error.response?.data?.message || 'Erro ao guardar o produto');
     }
   };
 
@@ -228,7 +271,11 @@ export default function ProductsScreen() {
             onChange={(e) => setFilterCategory(e.target.value)}
           >
             <option value="">Todas Categorias</option>
-            {categoriesList.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+            {categoriesList.map(cat => (
+              <option key={cat._id || cat.name || cat} value={cat.name || cat.nome || cat}>
+                {cat.name || cat.nome || cat}
+              </option>
+            ))}
           </select>
           <div className="position-relative" style={{ width: '250px' }}>
             <span className="position-absolute top-50 start-0 translate-middle-y ms-3 text-muted">
@@ -354,20 +401,20 @@ export default function ProductsScreen() {
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-bold small text-muted mb-1">Marca / Sabor</label>
-                    <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.brand} onChange={(e) => setFormData({...formData, brand: e.target.value})} required />
+                    <input type="text" className="form-control bg-light border-0 py-2 rounded-3" value={formData.brand} onChange={(e) => setFormData({...formData, brand: e.target.value})} placeholder="Ex: Produção Local" />
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-bold small text-muted mb-1">Categoria</label>
                     <select className="form-select bg-light border-0 py-2 rounded-3" value={formData.category} onChange={(e) => setFormData({...formData, category: e.target.value})} required>
                       <option value="">Selecione...</option>
-                      {categoriesList.map(c => <option key={c} value={c}>{c}</option>)}
+                      {categoriesList.map(c => <option key={c._id || c} value={c._id || c}>{c.name || c.nome || c}</option>)}
                     </select>
                   </div>
                   <div className="col-md-4">
                     <label className="form-label fw-bold small text-muted mb-1">Localização (Província)</label>
-                    <select className="form-select bg-light border-0 py-2 rounded-3" value={formData.province} onChange={(e) => setFormData({...formData, province: e.target.value})} required>
-                      <option value="">Selecione...</option>
-                      {provincesList.map(p => <option key={p} value={p}>{p}</option>)}
+                    <select className="form-select bg-light border-0 py-2 rounded-3" value={formData.province} onChange={(e) => setFormData({...formData, province: e.target.value})}>
+                      <option value="">Opcional...</option>
+                      {provincesList.map(p => <option key={p._id || p} value={p._id || p}>{p.name || p.nome || p}</option>)}
                     </select>
                   </div>
                   <div className="col-md-4">
@@ -410,26 +457,69 @@ export default function ProductsScreen() {
                   </div>
                 </div>
 
+                <h6 className="fw-bold text-primary-custom mb-3 border-bottom pb-2">Cereais / Produto Agrícola</h6>
+                <div className="p-3 rounded-4 mb-4 border" style={{ backgroundColor: '#f0fdf4' }}>
+                  <div className="form-check form-switch mb-2">
+                    <input className="form-check-input" type="checkbox" role="switch" id="adminAgriCheck" checked={Boolean(formData.isAgricultural)} onChange={(e) => setFormData({ ...formData, isAgricultural: e.target.checked })} />
+                    <label className="form-check-label fw-bold small text-success" htmlFor="adminAgriCheck">🌾 Produto Agrícola / Cereal (kg, saco, tonelada; sem obrigatoriedade de cor/tamanho)</label>
+                  </div>
+                  {formData.isAgricultural && (
+                    <div className="row g-2 mt-1">
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Unidade</label>
+                        <select className="form-select form-select-sm" value={formData.unit || 'kg'} onChange={(e) => setFormData({ ...formData, unit: e.target.value })}>
+                          <option value="kg">kg</option>
+                          <option value="saco">saco</option>
+                          <option value="tonelada">tonelada</option>
+                          <option value="lata">lata</option>
+                          <option value="g">g</option>
+                          <option value="unidade">unidade</option>
+                        </select>
+                      </div>
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Qtd. Mínima</label>
+                        <input type="number" step="0.1" className="form-control form-control-sm" value={formData.minOrderQuantity || 1} onChange={(e) => setFormData({ ...formData, minOrderQuantity: e.target.value })} />
+                      </div>
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Província Origem</label>
+                        <input type="text" className="form-control form-control-sm" placeholder="Ex: Zambézia" value={formData.originProvince || ''} onChange={(e) => setFormData({ ...formData, originProvince: e.target.value })} />
+                      </div>
+                      <div className="col-md-3">
+                        <label className="form-label small fw-bold text-muted">Ano Colheita</label>
+                        <input type="number" className="form-control form-control-sm" value={formData.harvestYear || ''} onChange={(e) => setFormData({ ...formData, harvestYear: e.target.value })} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <h6 className="fw-bold text-primary-custom mb-3 border-bottom pb-2">Variantes do Produto</h6>
                 <div className="row g-3 mb-4">
                   <div className="col-md-6">
                     <label className="form-label fw-bold small text-muted mb-2"><FontAwesomeIcon icon={faPalette} className="me-1"/> Cores Disponíveis</label>
                     <div className="d-flex flex-wrap gap-2">
-                      {availableColors.map(c => (
-                        <div key={c} className={`badge border cursor-pointer p-2 ${formData.color.includes(c) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('color', c)}>
-                          {c}
-                        </div>
-                      ))}
+                      {availableColors.map(c => {
+                        const cId = c._id || c;
+                        const cLabel = c.name || c.nome || c;
+                        return (
+                          <div key={cId} className={`badge border cursor-pointer p-2 ${formData.color.includes(cId) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('color', cId)}>
+                            {cLabel}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                   <div className="col-md-6">
                     <label className="form-label fw-bold small text-muted mb-2"><FontAwesomeIcon icon={faRuler} className="me-1"/> Tamanhos Disponíveis</label>
                     <div className="d-flex flex-wrap gap-2">
-                      {availableSizes.map(s => (
-                        <div key={s} className={`badge border cursor-pointer p-2 ${formData.size.includes(s) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('size', s)}>
-                          {s}
-                        </div>
-                      ))}
+                      {availableSizes.map(s => {
+                        const sId = s._id || s;
+                        const sLabel = s.name || s.nome || s;
+                        return (
+                          <div key={sId} className={`badge border cursor-pointer p-2 ${formData.size.includes(sId) ? 'bg-primary-custom text-white' : 'bg-white text-dark'}`} onClick={() => toggleArrayItem('size', sId)}>
+                            {sLabel}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>

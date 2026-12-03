@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { StatusBar, KeyboardAvoidingView, Platform, Alert, Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { StatusBar, KeyboardAvoidingView, Platform, Alert, Modal, View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
@@ -43,23 +43,28 @@ import WalletWithdrawScreen from './screens/WalletWithdrawScreen';
 import WithdrawalRequestsScreen from './components/WithdrawalRequests';
 import OnboardingScreen from './screens/OnboardingScreen';
 import OrderChat from './screens/OrderChat';
+import PwaMobileShell from './components/PwaMobileShell';
 import { enableScreens } from 'react-native-screens';
 
 const Stack = createNativeStackNavigator();
 
 // 🔔 Configuração para notificações em foreground
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
-});
+if (Platform.OS !== 'web') {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowBanner: true,
+      shouldShowList: true,
+      shouldPlaySound: true,
+      shouldSetBadge: true,
+    }),
+  });
+}
 
 import * as SplashScreen from 'expo-splash-screen';
 
-SplashScreen.preventAutoHideAsync().catch(() => {});
+if (Platform.OS !== 'web') {
+  SplashScreen.preventAutoHideAsync().catch(() => {});
+}
 
 function AppContent() {
   const notificationReceivedListener = useRef();
@@ -84,6 +89,7 @@ function AppContent() {
     checkOnboarding();
 
     const setupNotifications = async () => {
+      if (Platform.OS === 'web') return;
       const userId = await AsyncStorage.getItem('id');
       if (!userId) return;
 
@@ -147,18 +153,43 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (isFirstLaunch !== null) {
+    if (isFirstLaunch !== null && Platform.OS !== 'web') {
       setTimeout(() => {
         SplashScreen.hideAsync().catch(() => {});
       }, 500); // Dar um pequeno tempo extra para a navegação montar
     }
   }, [isFirstLaunch]);
 
-  if (isFirstLaunch === null) return null;
+  if (isFirstLaunch === null) {
+    return (
+      <PwaMobileShell appName="NhiquelaPRO" subtitle="Adicione o NhiquelaPRO ao Ecrã Inicial do seu iPhone">
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#ffffff' }}>
+          <ActivityIndicator size="large" color="#7F00FF" />
+        </View>
+      </PwaMobileShell>
+    );
+  }
 
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <NavigationContainer ref={navigationRef}>
+    <PwaMobileShell appName="NhiquelaPRO" subtitle="Adicione o NhiquelaPRO ao Ecrã Inicial do seu iPhone">
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <NavigationContainer
+          ref={navigationRef}
+          linking={{
+            prefixes: [
+              'nhiquelapro://',
+              ...(Platform.OS === 'web' && typeof window !== 'undefined' ? [window.location.origin] : []),
+            ],
+            config: {
+              screens: {
+                BottomNavigation: '',
+                OrderDetail: 'order/:orderId',
+                Login: 'login',
+                SignUp: 'signup',
+              },
+            },
+          }}
+        >
         <Provider store={store}>
           <SafeAreaProvider>
             
@@ -236,8 +267,9 @@ function AppContent() {
 
           </SafeAreaProvider>
         </Provider>
-      </NavigationContainer>
-    </GestureHandlerRootView>
+        </NavigationContainer>
+      </GestureHandlerRootView>
+    </PwaMobileShell>
   );
 }
 
@@ -251,8 +283,7 @@ export default function App() {
 
 // Função auxiliar para registrar notificações push
 async function registerForPushNotificationsAsync() {
-  if (!Device.isDevice) {
-    console.log('Use um dispositivo físico para notificações.');
+  if (Platform.OS === 'web' || !Device.isDevice) {
     return null;
   }
 

@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 import Wallet from '../models/WalletModel.js';
 import Transaction from '../models/TransactionModel.js';
 import VehicleType from '../models/VehicleTypeModel.js';
-import { isAuth, sendAdminNotificationEmail } from '../utils.js';
+import { isAuth, isAdmin, sendAdminNotificationEmail } from '../utils.js';
+import User from '../models/UserModel.js';
 import mpesa from 'mpesa-node-api';
 import config from '../config.js';
 
@@ -125,6 +126,7 @@ walletRouter.post('/topup', isAuth, async (req, res) => {
       return res.status(400).json({ message: 'Valor inválido para recarga.' });
     }
 
+    let mpesaVerified = false;
     if (method === 'M-Pesa/e-Mola' || method === 'M-Pesa') {
       if (!phone) {
         return res.status(400).json({ message: 'Número de telefone é obrigatório para pagamentos M-Pesa.' });
@@ -150,10 +152,11 @@ walletRouter.post('/topup', isAuth, async (req, res) => {
           message: mpesaRes.output_ResponseDesc || 'Transação rejeitada pelo M-Pesa.' 
         });
       }
+      mpesaVerified = true;
     }
 
-    const isManualDeposit = method && method.includes('Manual');
-    const txStatus = isManualDeposit ? 'pendente' : 'confirmado';
+    const isManualDeposit = !mpesaVerified || (method && method.includes('Manual'));
+    const txStatus = mpesaVerified ? 'confirmado' : 'pendente';
 
     const balance = await updateWallet(
       req.user._id,
@@ -520,21 +523,21 @@ walletRouter.get('/transactions', isAuth, async (req, res) => {
     const driverEmail = fullUser?.email || req.user.email;
 
     const driverMatchConditions = [
-      { 'deliveryman.id': driverIdStr },
-      { 'deliveryman._id': driverIdStr },
-      { targetDriverId: driverIdStr },
-      { driverId: driverIdStr },
-      { driver: driverIdStr },
-      { 'driver._id': driverIdStr }
+      { 'deliveryman.id': userIdStr },
+      { 'deliveryman._id': userIdStr },
+      { targetDriverId: userIdStr },
+      { driverId: userIdStr },
+      { driver: userIdStr },
+      { 'driver._id': userIdStr }
     ];
-    if (driverObjId) {
+    if (userObjId) {
       driverMatchConditions.push(
-        { 'deliveryman.id': driverObjId },
-        { 'deliveryman._id': driverObjId },
-        { targetDriverId: driverObjId },
-        { driverId: driverObjId },
-        { driver: driverObjId },
-        { 'driver._id': driverObjId }
+        { 'deliveryman.id': userObjId },
+        { 'deliveryman._id': userObjId },
+        { targetDriverId: userObjId },
+        { driverId: userObjId },
+        { driver: userObjId },
+        { 'driver._id': userObjId }
       );
     }
     if (driverPhone) {
@@ -660,7 +663,7 @@ walletRouter.post('/pay', isAuth, async (req, res) => {
 
 
 // Buscar levantamentos pendentes
-walletRouter.get('/pending', async (req, res) => {
+walletRouter.get('/pending', isAuth, isAdmin, async (req, res) => {
   try {
     const withdrawals = await Transaction.find({ 
       type: 'debit', 
@@ -674,7 +677,7 @@ walletRouter.get('/pending', async (req, res) => {
 });
 
 // Autorizar levantamento
-walletRouter.put('/:id/authorize', async (req, res) => {
+walletRouter.put('/:id/authorize', isAuth, isAdmin, async (req, res) => {
   try {
     const withdrawal = await Transaction.findById(req.params.id);
     if (!withdrawal || withdrawal.status !== 'pendente') {
@@ -690,7 +693,7 @@ walletRouter.put('/:id/authorize', async (req, res) => {
 });
 
 // Cancelar levantamento e devolver saldo
-walletRouter.put('/:id/cancel', async (req, res) => {
+walletRouter.put('/:id/cancel', isAuth, isAdmin, async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -782,16 +785,13 @@ walletRouter.post('/withdraw', isAuth, async (req, res) => {
       // Valor total a debitar da carteira (valor + taxa)
       const totalDebit = amount / (1 - TAX_RATE); // Ex: 100 / 0.8 = 125 MT
 
-      // Buscar o utilizador pelo número de telefone
-      const targetUser = await User.findOne({ 
-        $or: [{ phoneNumber: phone }, { phone: phone }] 
-      }).session(session);
-
+      // Debitar sempre a carteira do próprio utilizador autenticado (evita IDOR)
+      const targetUser = await User.findById(req.user._id).session(session);
       if (!targetUser) {
-        throw new Error(`Utilizador com o número ${phone} não encontrado.`);
+        throw new Error('Utilizador autenticado não encontrado.');
       }
 
-      const wallet = await Wallet.findOne({ ownerId: targetUser._id }).session(session);
+      const wallet = await Wallet.findOne({ $or: [{ ownerId: targetUser._id }, { userId: targetUser._id }] }).session(session);
       if (!wallet || wallet.balance < totalDebit) {
         throw new Error(`Saldo insuficiente. É necessário ter pelo menos ${totalDebit.toFixed(2)} MT.`);
       }
@@ -842,7 +842,7 @@ walletRouter.post('/withdraw', isAuth, async (req, res) => {
 
 
 // Buscar levantamentos pendentes
-walletRouter.get('/pending', async (req, res) => {
+walletRouter.get('/pending', isAuth, isAdmin, async (req, res) => {
   try {
     const withdrawals = await Transaction.find({ 
       type: 'debit', 
@@ -856,7 +856,7 @@ walletRouter.get('/pending', async (req, res) => {
 });
 
 // Autorizar levantamento
-walletRouter.put('/:id/authorize', async (req, res) => {
+walletRouter.put('/:id/authorize', isAuth, isAdmin, async (req, res) => {
   try {
     const withdrawal = await Transaction.findById(req.params.id);
     if (!withdrawal || withdrawal.status !== 'pendente') {
@@ -999,7 +999,7 @@ walletRouter.put('/:id/reject-topup', isAuth, async (req, res) => {
 });
 
 // Cancelar levantamento e devolver saldo
-walletRouter.put('/:id/cancel', async (req, res) => {
+walletRouter.put('/:id/cancel', isAuth, isAdmin, async (req, res) => {
   const session = await mongoose.startSession();
   session.startTransaction();
   try {
@@ -1060,21 +1060,21 @@ walletRouter.get('/driver-earnings', isAuth, async (req, res) => {
     const driverEmail = fullUser?.email || req.user.email;
 
     const driverMatchConditions = [
-      { 'deliveryman.id': driverIdStr },
-      { 'deliveryman._id': driverIdStr },
-      { targetDriverId: driverIdStr },
-      { driverId: driverIdStr },
-      { driver: driverIdStr },
-      { 'driver._id': driverIdStr }
+      { 'deliveryman.id': userIdStr },
+      { 'deliveryman._id': userIdStr },
+      { targetDriverId: userIdStr },
+      { driverId: userIdStr },
+      { driver: userIdStr },
+      { 'driver._id': userIdStr }
     ];
-    if (driverObjId) {
+    if (userObjId) {
       driverMatchConditions.push(
-        { 'deliveryman.id': driverObjId },
-        { 'deliveryman._id': driverObjId },
-        { targetDriverId: driverObjId },
-        { driverId: driverObjId },
-        { driver: driverObjId },
-        { 'driver._id': driverObjId }
+        { 'deliveryman.id': userObjId },
+        { 'deliveryman._id': userObjId },
+        { targetDriverId: userObjId },
+        { driverId: userObjId },
+        { driver: userObjId },
+        { 'driver._id': userObjId }
       );
     }
     if (driverPhone) {

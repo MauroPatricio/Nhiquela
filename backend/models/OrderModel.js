@@ -10,7 +10,7 @@ const orderSchema = new mongoose.Schema(
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
-      require: true,
+      required: true,
     },
     sellers: [
       {
@@ -21,7 +21,7 @@ const orderSchema = new mongoose.Schema(
     orderItems: [
       {
         slug: { type: String },
-        quantity: { type: String },
+        quantity: { type: Number, default: 1, min: 0.01 },
         seller: { type: String },
         image: { type: String },
         images: [String],
@@ -62,23 +62,32 @@ const orderSchema = new mongoose.Schema(
         origin: { type: String },
         destination: { type: String },
 
+        packagingOption: {
+          name: { type: String }, // ex: "Saco de 50 kg"
+          unit: { type: String },
+          weightKg: { type: Number },
+          price: { type: Number },
+        },
+        unit: { type: String }, // kg, saco, tonelada, etc.
         product: {
           type: mongoose.Schema.Types.ObjectId,
           ref: 'Product',
-          require: true,
+          required: true,
         },
       },
     ],
     deliveryAddress: {
-      fullName: { type: String, require: false },
-      city: { type: String, require: false },
-      address: { type: String, require: false },
-      referenceAddress: { type: String, require: false },
+      fullName: { type: String, required: false },
+      city: { type: String, required: false },
+      address: { type: String, required: false },
+      referenceAddress: { type: String, required: false },
       phoneNumber: { type: String },
-      alternativePhoneNumber: { type: String }
+      alternativePhoneNumber: { type: String },
+      lat: { type: Number },
+      lng: { type: Number }
     },
     deliveryman: {
-      id: { type: mongoose.Schema.Types.ObjectId, ref: 'Provider' },
+      id: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       photo: { type: String },
       name: { type: String },
       phoneNumber: { type: Number },

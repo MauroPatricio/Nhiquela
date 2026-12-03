@@ -17,7 +17,8 @@
     ],
     "platforms": [
       "ios",
-      "android"
+      "android",
+      "web"
     ],
     "android": {
       "package": "com.mpatricio.nhiquelap",
@@ -75,6 +76,16 @@
       }
     },
     "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "NhiquelaPRO",
+      "shortName": "NhiquelaPRO",
+      "description": "Gestão de loja, produtos, pedidos e carteira NhiquelaPRO.",
+      "themeColor": "#7F00FF",
+      "backgroundColor": "#ffffff",
+      "display": "standalone",
+      "orientation": "portrait",
+      "startUrl": "/",
       "favicon": "./assets/nhiquela3.png"
     },
     "plugins": [

@@ -21,7 +21,8 @@
     ],
     "platforms": [
       "ios",
-      "android"
+      "android",
+      "web"
     ],
     "android": {
       "package": "com.mpatricio.nhiquelaa",
@@ -74,6 +75,16 @@
       }
     },
     "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Nhiquela",
+      "shortName": "Nhiquela",
+      "description": "Compras, entregas e serviços em Moçambique num só aplicativo.",
+      "themeColor": "#7F00FF",
+      "backgroundColor": "#ffffff",
+      "display": "standalone",
+      "orientation": "portrait",
+      "startUrl": "/",
       "favicon": "./assets/nhiquela2.png"
     },
     "plugins": [
