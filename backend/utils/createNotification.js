@@ -67,14 +67,31 @@ export async function createNotification({
 
     // Send push notification if token is valid
     if (finalPushToken && finalPushToken !== 'null' && finalPushToken !== 'none') {
-      console.log(`[NOTIFY-STEP-5] 📡 A invocar sendNotification.js (Firebase Admin)...`);
-      const { sendNotification } = await import('./sendNotification.js');
+      console.log(`[NOTIFY-STEP-5] 📡 A invocar sendNotification.js (Firebase/Expo/WebPush)...`);
       await sendNotification(finalPushToken, title, message, {
         orderId: orderID,
         senderId: sender_id,
       }, type);
     } else {
-      console.log(`[NOTIFY-STEP-5] 🛑 O processo parou aqui. Não há token válido para enviar Push externo.`);
+      console.log(`[NOTIFY-STEP-5] 🛑 Sem token nativo principal; a verificar subscrições Web Push...`);
+    }
+
+    // Fan-out adicional para todas as subscrições Web Push (PWA) deste utilizador
+    if (receiver_id) {
+      try {
+        const NotificationToken = (await import('../models/NotificationToken.js')).default;
+        const webTokens = await NotificationToken.find({ user: receiver_id, platform: 'web' }).lean();
+        for (const wt of webTokens) {
+          if (wt?.deviceToken && wt.deviceToken !== finalPushToken) {
+            await sendNotification(wt.deviceToken, title, message, {
+              orderId: orderID,
+              senderId: sender_id,
+            }, type);
+          }
+        }
+      } catch (webErr) {
+        console.warn('[NOTIFY-WEBPUSH] Erro ao enviar para subscricoes PWA:', webErr.message);
+      }
     }
 
     console.log(`====================================================\n`);

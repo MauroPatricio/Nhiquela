@@ -25,7 +25,7 @@ const getImageUrl = (path?: string) => {
   if (!path) return null;
   const normalizedPath = path.replace(/\\/g, '/');
   if (normalizedPath.startsWith('http') || normalizedPath.startsWith('data:image')) return normalizedPath;
-  const baseUrl = API_BASE_URL.replace('/api', '');
+  const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
   return normalizedPath.startsWith('/') ? `${baseUrl}${normalizedPath}` : `${baseUrl}/${normalizedPath}`;
 };
 
@@ -58,7 +58,7 @@ export default function MapScreen({ route, navigation }: any) {
         const orderId = storedTrip.id;
 
         // Conectar ao Socket do Backend para Rastreamento em Tempo Real
-        const backendUrl = API_BASE_URL.replace('/api', '');
+        const backendUrl = API_BASE_URL.replace(/\/api\/?$/, '');
         socket = io(backendUrl);
   
         await updateDeliverymanLocation(orderId);

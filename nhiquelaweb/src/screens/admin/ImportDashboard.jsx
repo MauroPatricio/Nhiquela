@@ -1195,7 +1195,7 @@ export default function ImportDashboard() {
                     <h6 className="text-muted fw-bold mb-1">Fotografia de Referência</h6>
                     <div className="bg-light p-2 rounded d-inline-block shadow-sm">
                       <img 
-                        src={selectedReq.productImage.startsWith('http') ? selectedReq.productImage : api.defaults.baseURL.replace('/api', '') + selectedReq.productImage} 
+                        src={selectedReq.productImage.startsWith('http') ? selectedReq.productImage : api.defaults.baseURL.replace(/\/api\/?$/, '') + selectedReq.productImage} 
                         alt="Referência do Produto" 
                         className="img-fluid rounded" 
                         style={{ maxHeight: '250px', objectFit: 'contain' }}

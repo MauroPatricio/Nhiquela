@@ -239,7 +239,7 @@ const OrderDetailsScreen = () => {
 
     const isDev = process.env.NODE_ENV !== 'production';
     const apiUrl = process.env.EXPO_PUBLIC_API_URL || (isDev ? 'http://192.168.0.3:5000' : 'https://api.nhiquelaservicos.com');
-    const socketUrl = apiUrl.replace('/api', '');
+    const socketUrl = apiUrl.replace(/\/api\/?$/, '');
     const socket = io(socketUrl, { transports: ['websocket'] });
 
     socket.emit('joinRoom', { orderId: orderIdParam });

@@ -8,7 +8,7 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import io from 'socket.io-client';
 
 const isDev = process.env.NODE_ENV !== 'production';
-const SOCKET_URL = typeof api === 'string' ? api : (api.defaults?.baseURL?.replace('/api', '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com'));
+const SOCKET_URL = typeof api === 'string' ? api : (api.defaults?.baseURL?.replace(/\/api\/?$/, '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com'));
 const socket = io(`${SOCKET_URL}`);
 
 const SellersView = ({ title, description }) => {

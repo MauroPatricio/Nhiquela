@@ -486,6 +486,30 @@ export default function RequestServiceSimple() {
     fetchStopSuggestions(stopId, text);
   };
 
+  const webSearchPlaces = async (text) => {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=mz&limit=6&accept-language=pt&q=${encodeURIComponent(text)}`;
+    const res = await fetch(url);
+    const json = await res.json();
+    if (!Array.isArray(json)) return [];
+    return json.map((item) => ({
+      place_id: `nom:${item.place_id}`,
+      description: item.display_name,
+      lat: parseFloat(item.lat),
+      lon: parseFloat(item.lon),
+    }));
+  };
+
+  const webReverseGeocode = async (latitude, longitude) => {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}&accept-language=pt`;
+    const res = await fetch(url);
+    const json = await res.json();
+    const addr = json?.address || {};
+    const street = addr.road || addr.suburb || addr.neighbourhood || addr.village || '';
+    const city = addr.city || addr.town || addr.county || addr.state || '';
+    if (street && city) return `${street}, ${city}`;
+    return street || city || json?.display_name || '';
+  };
+
   const fetchStopSuggestions = async (stopId, text) => {
     if (!text || text.length < 2) {
       setAdditionalStops(prev => prev.map(s => s.id === stopId ? { ...s, suggestions: [], loading: false } : s));
@@ -493,11 +517,18 @@ export default function RequestServiceSimple() {
     }
     setAdditionalStops(prev => prev.map(s => s.id === stopId ? { ...s, loading: true } : s));
     try {
+      if (Platform.OS === 'web') {
+        const predictions = await webSearchPlaces(text);
+        setAdditionalStops(prev => prev.map(s => s.id === stopId ? { ...s, suggestions: predictions, loading: false } : s));
+        return;
+      }
       const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&key=${EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}&language=pt&components=country:mz`;
       const res = await fetch(url);
       const json = await res.json();
       if (json.predictions) {
         setAdditionalStops(prev => prev.map(s => s.id === stopId ? { ...s, suggestions: json.predictions, loading: false } : s));
+      } else {
+        setAdditionalStops(prev => prev.map(s => s.id === stopId ? { ...s, loading: false } : s));
       }
     } catch (e) {
       console.log('Stop autocomplete error:', e);
@@ -505,12 +536,17 @@ export default function RequestServiceSimple() {
     }
   };
 
-  const selectStopPlace = async (stopId, placeId, description) => {
+  const selectStopPlace = async (stopId, placeId, description, item) => {
     try {
-      const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&key=${EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}&fields=geometry`;
-      const res = await fetch(url);
-      const json = await res.json();
-      const loc = json.result?.geometry?.location;
+      let loc = null;
+      if (item && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon))) {
+        loc = { lat: Number(item.lat), lng: Number(item.lon) };
+      } else {
+        const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&key=${EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}&fields=geometry`;
+        const res = await fetch(url);
+        const json = await res.json();
+        loc = json.result?.geometry?.location;
+      }
       setAdditionalStops(prev => prev.map(s => s.id === stopId ? {
         ...s,
         text: description,
@@ -635,23 +671,28 @@ export default function RequestServiceSimple() {
       setOriginCoord({ lat: loc.coords.latitude, lng: loc.coords.longitude });
       // Reverse Geocoding para obter o nome da rua
       try {
-        const addressArray = await Location.reverseGeocodeAsync({
-          latitude: loc.coords.latitude,
-          longitude: loc.coords.longitude
-        });
-
         let placeName = 'Minha localização atual';
-        if (addressArray && addressArray.length > 0) {
-          const addr = addressArray[0];
-          const street = addr.street || addr.name || '';
-          const city = addr.city || addr.subregion || addr.region || '';
+        if (Platform.OS === 'web') {
+          const rev = await webReverseGeocode(loc.coords.latitude, loc.coords.longitude);
+          if (rev) placeName = rev;
+        } else {
+          const addressArray = await Location.reverseGeocodeAsync({
+            latitude: loc.coords.latitude,
+            longitude: loc.coords.longitude
+          });
 
-          if (street && city) {
-            placeName = `${street}, ${city}`;
-          } else if (street) {
-            placeName = street;
-          } else if (city) {
-            placeName = city;
+          if (addressArray && addressArray.length > 0) {
+            const addr = addressArray[0];
+            const street = addr.street || addr.name || '';
+            const city = addr.city || addr.subregion || addr.region || '';
+
+            if (street && city) {
+              placeName = `${street}, ${city}`;
+            } else if (street) {
+              placeName = street;
+            } else if (city) {
+              placeName = city;
+            }
           }
         }
 
@@ -745,6 +786,12 @@ export default function RequestServiceSimple() {
     if (type === 'origin') setLoadingOrigin(true);
     else setLoadingDest(true);
     try {
+      if (Platform.OS === 'web') {
+        const predictions = await webSearchPlaces(text);
+        if (type === 'origin') setOriginSuggestions(predictions);
+        else setDestSuggestions(predictions);
+        return;
+      }
       const url = `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(text)}&key=${EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}&language=pt&components=country:mz`;
       const res = await fetch(url);
       const json = await res.json();
@@ -760,12 +807,17 @@ export default function RequestServiceSimple() {
     }
   };
 
-  const selectPlace = async (placeId, description, type) => {
+  const selectPlace = async (placeId, description, type, item) => {
     try {
-      const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&key=${EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}&fields=geometry`;
-      const res = await fetch(url);
-      const json = await res.json();
-      const loc = json.result?.geometry?.location;
+      let loc = null;
+      if (item && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lon))) {
+        loc = { lat: Number(item.lat), lng: Number(item.lon) };
+      } else {
+        const url = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&key=${EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}&fields=geometry`;
+        const res = await fetch(url);
+        const json = await res.json();
+        loc = json.result?.geometry?.location;
+      }
       if (type === 'origin') {
         setOriginText(description);
         setOriginSuggestions([]);
@@ -1430,14 +1482,22 @@ export default function RequestServiceSimple() {
               setDestCoord({ lat: latitude, lng: longitude });
               // Reverse geocode para actualizar o texto do campo
               try {
-                const addressArray = await Location.reverseGeocodeAsync({ latitude, longitude });
-                if (addressArray && addressArray.length > 0) {
-                  const addr = addressArray[0];
-                  const street = addr.street || addr.name || '';
-                  const city = addr.city || addr.subregion || addr.region || '';
-                  const newName = street && city ? `${street}, ${city}` : street || city || 'Destino ajustado';
-                  setDestText(newName);
-                  setDestination(newName);
+                if (Platform.OS === 'web') {
+                  const newName = await webReverseGeocode(latitude, longitude);
+                  if (newName) {
+                    setDestText(newName);
+                    setDestination(newName);
+                  }
+                } else {
+                  const addressArray = await Location.reverseGeocodeAsync({ latitude, longitude });
+                  if (addressArray && addressArray.length > 0) {
+                    const addr = addressArray[0];
+                    const street = addr.street || addr.name || '';
+                    const city = addr.city || addr.subregion || addr.region || '';
+                    const newName = street && city ? `${street}, ${city}` : street || city || 'Destino ajustado';
+                    setDestText(newName);
+                    setDestination(newName);
+                  }
                 }
               } catch (err) {
                 console.log('Reverse geocode destino:', err);
@@ -1478,15 +1538,19 @@ export default function RequestServiceSimple() {
                 const { latitude, longitude } = e.nativeEvent.coordinate;
                 setAdditionalStops(prev => prev.map(s => s.id === stopItem.id ? { ...s, coord: { lat: latitude, lng: longitude } } : s));
                 try {
-                  const addressArray = await Location.reverseGeocodeAsync({ latitude, longitude });
-                  if (addressArray && addressArray.length > 0) {
-                    const addr = addressArray[0];
-                    const street = addr.street || addr.name || '';
-                    const city = addr.city || addr.subregion || addr.region || '';
-                    const newName = street && city ? `${street}, ${city}` : street || city || `Paragem #${stopNumber}`;
-                    
-                    // Em vez de chamar handleUpdateStopText que limpa o coord (coord: null),
-                    // apenas atualizamos o texto de morada mantendo a nova coordenada
+                  let newName = null;
+                  if (Platform.OS === 'web') {
+                    newName = await webReverseGeocode(latitude, longitude);
+                  } else {
+                    const addressArray = await Location.reverseGeocodeAsync({ latitude, longitude });
+                    if (addressArray && addressArray.length > 0) {
+                      const addr = addressArray[0];
+                      const street = addr.street || addr.name || '';
+                      const city = addr.city || addr.subregion || addr.region || '';
+                      newName = street && city ? `${street}, ${city}` : street || city || `Paragem #${stopNumber}`;
+                    }
+                  }
+                  if (newName) {
                     setAdditionalStops(prev => prev.map(s => 
                       s.id === stopItem.id ? { ...s, text: newName } : s
                     ));
@@ -1934,7 +1998,7 @@ export default function RequestServiceSimple() {
                     <TouchableOpacity
                       key={item.place_id}
                       style={styles.suggestionRow}
-                      onPress={() => selectPlace(item.place_id, item.description, 'origin')}
+                      onPress={() => selectPlace(item.place_id, item.description, 'origin', item)}
                     >
                       <Ionicons name="location-outline" size={16} color="#A855F7" style={{ marginRight: 8 }} />
                       <Text style={styles.suggestionText} numberOfLines={1}>{item.description}</Text>
@@ -1970,7 +2034,7 @@ export default function RequestServiceSimple() {
                       <TouchableOpacity
                         key={item.place_id}
                         style={styles.suggestionRow}
-                        onPress={() => selectStopPlace(stopItem.id, item.place_id, item.description)}
+                        onPress={() => selectStopPlace(stopItem.id, item.place_id, item.description, item)}
                       >
                         <Ionicons name="location-outline" size={16} color="#A855F7" style={{ marginRight: 8 }} />
                         <Text style={styles.suggestionText} numberOfLines={1}>{item.description}</Text>
@@ -2036,7 +2100,7 @@ export default function RequestServiceSimple() {
                     <TouchableOpacity
                       key={item.place_id}
                       style={styles.suggestionRow}
-                      onPress={() => selectPlace(item.place_id, item.description, 'dest')}
+                      onPress={() => selectPlace(item.place_id, item.description, 'dest', item)}
                     >
                       <Ionicons name="location-outline" size={16} color="#EF4444" style={{ marginRight: 8 }} />
                       <Text style={styles.suggestionText} numberOfLines={1}>{item.description}</Text>

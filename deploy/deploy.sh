@@ -162,7 +162,7 @@ deploy_pwas() {
     cd "$dir"
 
     npm install --legacy-peer-deps --no-audit --no-fund
-    NODE_ENV=production EXPO_PUBLIC_API_URL="$API_BASE_URL" npm run build:web
+    NODE_ENV=production EXPO_PUBLIC_API_URL="$API_BASE_URL" EXPO_PUBLIC_SOCKET_URL="$VITE_API_URL" REACT_APP_SOCKET_URL="$VITE_API_URL" npm run build:web
     verify_pwa_dist "$dir"
     log "PWA [$app] pronto e validado em $dir/dist"
   done

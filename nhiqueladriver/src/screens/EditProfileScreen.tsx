@@ -84,7 +84,7 @@ export default function EditProfileScreen({ navigation, route }: Props) {
 
     // Se é um caminho relativo do servidor backend (ex: /uploads/...)
     if (base64String.startsWith('/')) {
-      const baseUrl = API_BASE_URL.replace('/api', '');
+      const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
       return `${baseUrl}${base64String}`;
     }
 

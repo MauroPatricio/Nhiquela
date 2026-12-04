@@ -30,6 +30,7 @@ const WEB_MOCKS = {
   '@react-native-community/datetimepicker': path.resolve(__dirname, 'mocks', 'web', 'datetimepicker.js'),
   'react-native-pager-view': path.resolve(__dirname, 'mocks', 'web', 'pager-view.js'),
   '@react-native-firebase/app': path.resolve(__dirname, 'mocks', 'web', 'firebase-app.js'),
+  'expo-notifications': path.resolve(__dirname, 'mocks', 'web', 'expo-notifications.js'),
 };
 
 config.resolver.resolveRequest = function (context, moduleName, platform) {
