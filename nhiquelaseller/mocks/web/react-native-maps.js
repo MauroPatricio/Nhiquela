@@ -401,9 +401,10 @@ export function Marker({
   const pair = toLatLngPair(coordinate);
   const lat = pair ? pair[0] : null;
   const lng = pair ? pair[1] : null;
+  const hasCoord = lat !== null && lng !== null;
 
   useEffect(() => {
-    if (!map || lat === null || lng === null) return;
+    if (!map || !hasCoord) return;
 
     const marker = L.marker([lat, lng], {
       draggable: Boolean(draggable),
@@ -435,7 +436,7 @@ export function Marker({
       marker.remove();
       markerRef.current = null;
     };
-  }, [map, draggable]);
+  }, [map, draggable, hasCoord]);
 
   useEffect(() => {
     if (!markerRef.current || lat === null || lng === null) return;
@@ -499,10 +500,13 @@ export function Circle({ center, radius = 100, strokeColor = '#7F00FF', fillColo
   const map = useContext(MapContext);
   const circleRef = useRef(null);
   const pair = toLatLngPair(center);
+  const lat = pair ? pair[0] : null;
+  const lng = pair ? pair[1] : null;
+  const hasCenter = lat !== null && lng !== null;
 
   useEffect(() => {
-    if (!map || !pair) return;
-    const circle = L.circle(pair, {
+    if (!map || !hasCenter) return;
+    const circle = L.circle([lat, lng], {
       radius: Number(radius) || 100,
       color: strokeColor,
       fillColor,
@@ -514,13 +518,13 @@ export function Circle({ center, radius = 100, strokeColor = '#7F00FF', fillColo
       circle.remove();
       circleRef.current = null;
     };
-  }, [map]);
+  }, [map, hasCenter]);
 
   useEffect(() => {
-    if (!circleRef.current || !pair) return;
-    circleRef.current.setLatLng(pair);
+    if (!circleRef.current || !hasCenter) return;
+    circleRef.current.setLatLng([lat, lng]);
     circleRef.current.setRadius(Number(radius) || 100);
-  }, [pair?.[0], pair?.[1], radius]);
+  }, [lat, lng, radius, hasCenter]);
 
   return null;
 }

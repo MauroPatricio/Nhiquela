@@ -849,13 +849,20 @@
   font-weight: 700;
 }
 
+.nhq-app-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  margin-top: auto;
+}
+
 .nhq-play-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 12px;
   width: 100%;
-  margin-top: auto;
   padding: 12px 20px;
   border-radius: 16px;
   background: #0F172A;
@@ -892,6 +899,95 @@
   font-size: 0.98rem;
   font-weight: 700;
   color: #FFFFFF;
+}
+
+.nhq-pwa-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 16px;
+  background: var(--app-tint);
+  border: 1.5px solid var(--app-border);
+  color: #0F172A;
+  text-decoration: none;
+  transition: transform 0.25s ease, background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, color 0.25s ease;
+}
+
+.nhq-pwa-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #FFFFFF;
+  color: var(--app-accent);
+  border: 1px solid var(--app-border);
+  font-size: 0.95rem;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+
+.nhq-pwa-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.2;
+}
+
+.nhq-pwa-caption {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--app-accent);
+  font-weight: 700;
+  transition: color 0.25s ease;
+}
+
+.nhq-pwa-domain {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0F172A;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  transition: color 0.25s ease;
+}
+
+.nhq-pwa-arrow {
+  color: var(--app-accent);
+  font-size: 0.85rem;
+  flex-shrink: 0;
+  transition: transform 0.25s ease, color 0.25s ease;
+}
+
+.nhq-pwa-btn:hover {
+  background: var(--app-gradient);
+  border-color: transparent;
+  color: #FFFFFF;
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -10px var(--app-glow);
+}
+
+.nhq-pwa-btn:hover .nhq-pwa-caption,
+.nhq-pwa-btn:hover .nhq-pwa-domain,
+.nhq-pwa-btn:hover .nhq-pwa-arrow {
+  color: #FFFFFF;
+}
+
+.nhq-pwa-btn:hover .nhq-pwa-icon {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.nhq-pwa-btn:hover .nhq-pwa-arrow {
+  transform: translateX(3px);
 }
 
 /* ==========================================================================
