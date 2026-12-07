@@ -6,7 +6,7 @@ import {
   faMapMarkerAlt, faWallet, faListCheck, faMap, faTruck, faChevronLeft, faChevronRight,
   faArrowRight, faUtensils, faBox, faGasPump, faWrench, faBuilding, faHandshake,
   faQrcode, faChartLine, faShieldAlt, faTimes, faPaperPlane, faCapsules, faCar,
-  faHardHat, faUsers, faPhone, faEnvelope, faSpinner, faUserTie
+  faHardHat, faUsers, faPhone, faEnvelope, faSpinner, faUserTie, faGlobe
 } from '@fortawesome/free-solid-svg-icons';
 import { SteeringWheelIcon, DriverPersonIcon } from '../components/common/CustomIcons';
 import { toast } from 'react-toastify';
@@ -898,7 +898,7 @@ export default function LandingPage() {
           <div className="nhq-section-header">
             <span className="nhq-eyebrow">
               <span className="nhq-eyebrow-dot" />
-              <span>{t('landing.mobileEyebrow', 'Aplicações Móveis')}</span>
+              <span>{t('landing.mobileEyebrow', 'Aplicações Móveis & Web (PWA)')}</span>
             </span>
             <h2 className="nhq-section-title">
               {renderHighlightedBrand(
@@ -907,7 +907,7 @@ export default function LandingPage() {
               )}
             </h2>
             <p className="nhq-section-subtitle">
-              {t('landing.onYourPhoneSubtitle', 'Faça download da aplicação na Google Play Store ou escaneie o QR Code correspondente para acessar à experiência completa.')}
+              {t('landing.onYourPhoneSubtitle', 'Faça download na Google Play Store, escaneie o QR Code ou aceda diretamente via Web (PWA) a partir de qualquer dispositivo.')}
             </p>
           </div>
 
@@ -942,20 +942,38 @@ export default function LandingPage() {
                   </div>
                 </div>
 
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelaa"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="nhq-play-btn"
-                >
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
-                  </svg>
-                  <div className="nhq-play-label">
-                    <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
-                    <span className="nhq-play-store">Google Play</span>
-                  </div>
-                </a>
+                <div className="nhq-app-actions">
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelaa"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nhq-play-btn"
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
+                    </svg>
+                    <div className="nhq-play-label">
+                      <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
+                      <span className="nhq-play-store">Google Play</span>
+                    </div>
+                  </a>
+
+                  <a
+                    href="https://cliente.nhiquelaservicos.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nhq-pwa-btn"
+                  >
+                    <span className="nhq-pwa-icon">
+                      <FontAwesomeIcon icon={faGlobe} />
+                    </span>
+                    <div className="nhq-pwa-label">
+                      <span className="nhq-pwa-caption">{t('landing.accessWebPwa', 'Aceder via Web (PWA)')}</span>
+                      <span className="nhq-pwa-domain">cliente.nhiquelaservicos.com</span>
+                    </div>
+                    <FontAwesomeIcon icon={faArrowRight} className="nhq-pwa-arrow" />
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -989,20 +1007,38 @@ export default function LandingPage() {
                   </div>
                 </div>
 
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelap"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="nhq-play-btn"
-                >
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
-                  </svg>
-                  <div className="nhq-play-label">
-                    <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
-                    <span className="nhq-play-store">Google Play</span>
-                  </div>
-                </a>
+                <div className="nhq-app-actions">
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelap"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nhq-play-btn"
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
+                    </svg>
+                    <div className="nhq-play-label">
+                      <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
+                      <span className="nhq-play-store">Google Play</span>
+                    </div>
+                  </a>
+
+                  <a
+                    href="https://fornecedor.nhiquelaservicos.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nhq-pwa-btn"
+                  >
+                    <span className="nhq-pwa-icon">
+                      <FontAwesomeIcon icon={faGlobe} />
+                    </span>
+                    <div className="nhq-pwa-label">
+                      <span className="nhq-pwa-caption">{t('landing.accessWebPwa', 'Aceder via Web (PWA)')}</span>
+                      <span className="nhq-pwa-domain">fornecedor.nhiquelaservicos.com</span>
+                    </div>
+                    <FontAwesomeIcon icon={faArrowRight} className="nhq-pwa-arrow" />
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -1036,20 +1072,38 @@ export default function LandingPage() {
                   </div>
                 </div>
 
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.nhiquela.driver"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="nhq-play-btn"
-                >
-                  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
-                  </svg>
-                  <div className="nhq-play-label">
-                    <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
-                    <span className="nhq-play-store">Google Play</span>
-                  </div>
-                </a>
+                <div className="nhq-app-actions">
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.nhiquela.driver"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nhq-play-btn"
+                  >
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z" />
+                    </svg>
+                    <div className="nhq-play-label">
+                      <span className="nhq-play-caption">{t('landing.availableOn', 'Disponível na')}</span>
+                      <span className="nhq-play-store">Google Play</span>
+                    </div>
+                  </a>
+
+                  <a
+                    href="https://motorista.nhiquelaservicos.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="nhq-pwa-btn"
+                  >
+                    <span className="nhq-pwa-icon">
+                      <FontAwesomeIcon icon={faGlobe} />
+                    </span>
+                    <div className="nhq-pwa-label">
+                      <span className="nhq-pwa-caption">{t('landing.accessWebPwa', 'Aceder via Web (PWA)')}</span>
+                      <span className="nhq-pwa-domain">motorista.nhiquelaservicos.com</span>
+                    </div>
+                    <FontAwesomeIcon icon={faArrowRight} className="nhq-pwa-arrow" />
+                  </a>
+                </div>
               </div>
             </div>
           </div>

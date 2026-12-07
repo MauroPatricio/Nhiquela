@@ -6,11 +6,17 @@ import { View, Text, StyleSheet, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 let WebMaps = null;
+let WebDirections = null;
 if (Platform.OS === 'web') {
   try {
     WebMaps = require('react-native-maps');
   } catch {
     WebMaps = null;
+  }
+  try {
+    WebDirections = require('react-native-maps-directions');
+  } catch {
+    WebDirections = null;
   }
 }
 
@@ -47,6 +53,10 @@ export function SafeMarker(props) {
 }
 
 export function SafeMapViewDirections(props) {
+  if (Platform.OS === 'web' && WebDirections) {
+    const WebDirectionsComp = WebDirections.default || WebDirections;
+    return <WebDirectionsComp {...props} />;
+  }
   return null;
 }
 

@@ -50,8 +50,8 @@ const Map = () => {
 
  {origin && destination && (
   <MapViewDirections
-      origin={origin.description}
-      destination={destination.description}
+      origin={origin?.location ? { latitude: origin.location.lat, longitude: origin.location.lng } : origin.description}
+      destination={destination?.location ? { latitude: destination.location.lat, longitude: destination.location.lng } : destination.description}
       apikey={EXPO_PUBLIC_GOOGLE_PLACES_APIKEY}
       strokeWidth={3}
       strokeColor='#7F00FF'

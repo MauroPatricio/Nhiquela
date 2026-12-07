@@ -1,9 +1,11 @@
-const CACHE_NAME = 'nhiquela-pwa-v2';
+const CACHE_NAME = 'nhiquela-pwa-v3';
 const APP_SHELL = ['/', '/index.html', '/manifest.json', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL).catch(() => {}))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(APP_SHELL.map((asset) => cache.add(asset).catch(() => {})))
+    )
   );
   self.skipWaiting();
 });
@@ -30,17 +32,29 @@ self.addEventListener('fetch', (event) => {
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          const shellCopy = request.mode === 'navigate' ? response.clone() : null;
+          caches.open(CACHE_NAME).then((cache) => {
+            cache.put(request, copy).catch(() => {});
+            if (shellCopy) cache.put('/index.html', shellCopy).catch(() => {});
+          }).catch(() => {});
         }
         return response;
       })
       .catch(async () => {
         const cached = await caches.match(request);
         if (cached) return cached;
-        if (request.mode === 'navigate') {
-          return caches.match('/index.html');
+        const isHtmlNav =
+          request.mode === 'navigate' ||
+          (request.headers.get('accept') || '').includes('text/html');
+        if (isHtmlNav) {
+          const shell = (await caches.match('/index.html')) || (await caches.match('/'));
+          if (shell) return shell;
+          return new Response(
+            '<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sem ligação</title></head><body style="font-family:sans-serif;padding:24px;text-align:center"><h3>Sem ligação à rede</h3><p>Verifique a sua internet e recarregue a página.</p></body></html>',
+            { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+          );
         }
-        return Response.error();
+        return new Response('', { status: 504, statusText: 'Network Unavailable' });
       })
   );
 });
