@@ -10,7 +10,7 @@ class WebSocketService {
     this.listeners = new Map();
     // Pega o mesmo URL do apiConfig e tira o /api no final
     let API_URL = API_BASE_URL;
-    API_URL = API_URL.replace('/api', '');
+    API_URL = API_URL.replace(/\/api\/?$/, '');
     this.baseURL = API_URL;
   }
 

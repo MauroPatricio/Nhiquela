@@ -22,7 +22,7 @@ const OrderChat = ({ route, navigation }) => {
     loadUserAndMessages();
 
     // Initialize socket
-    socketRef.current = io(api.defaults.baseURL.replace('/api', ''));
+    socketRef.current = io(api.defaults.baseURL.replace(/\/api\/?$/, ''));
     socketRef.current.emit('joinOrderRoom', orderId);
 
     socketRef.current.on('newOrderMessage', (message) => {

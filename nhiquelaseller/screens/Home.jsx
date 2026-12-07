@@ -95,6 +95,14 @@ const Home = () => {
     }
   };
 
+  const stopPolling = useCallback(() => {
+    isPollingRef.current = false;
+    if (pollingRef.current) {
+      clearTimeout(pollingRef.current);
+      pollingRef.current = null;
+    }
+  }, []);
+
   const fetchWalletBalance = useCallback(async (user) => {
     if (!user) return;
     try {
@@ -185,14 +193,6 @@ const Home = () => {
     if (pollingRef.current) clearTimeout(pollingRef.current);
     pollingRef.current = setTimeout(poll, 20000);
   }, [fetchData, fetchWalletBalance]);
-
-  const stopPolling = useCallback(() => {
-    isPollingRef.current = false;
-    if (pollingRef.current) {
-      clearTimeout(pollingRef.current);
-      pollingRef.current = null;
-    }
-  }, []);
 
   const validateAndSetUser = useCallback(async () => {
     try {

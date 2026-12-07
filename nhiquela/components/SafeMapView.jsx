@@ -1,15 +1,37 @@
 // components/SafeMapView.jsx
-// Pure fallback components — does NOT import react-native-maps at all.
-// This prevents the Metro bundler from including the native module,
-// which crashes in Expo Go where the native binary isn't available.
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+// On Web (PWA), delegates to the Leaflet-backed react-native-maps adapter.
+// On native Expo Go fallback, renders a clean placeholder without crashing.
+import React, { forwardRef } from 'react';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
-export const isMapAvailable = false;
+let WebMaps = null;
+let WebDirections = null;
+if (Platform.OS === 'web') {
+  try {
+    WebMaps = require('react-native-maps');
+  } catch {
+    WebMaps = null;
+  }
+  try {
+    WebDirections = require('react-native-maps-directions');
+  } catch {
+    WebDirections = null;
+  }
+}
 
-// Fallback MapView
-export function SafeMapView({ children, style, ...props }) {
+export const isMapAvailable = Platform.OS === 'web' && Boolean(WebMaps);
+
+export const SafeMapView = forwardRef(({ children, style, ...props }, ref) => {
+  if (Platform.OS === 'web' && WebMaps) {
+    const WebMapComponent = WebMaps.default || WebMaps.MapView || WebMaps;
+    return (
+      <WebMapComponent ref={ref} style={style} {...props}>
+        {children}
+      </WebMapComponent>
+    );
+  }
+
   return (
     <View style={[styles.fallback, style]}>
       <Ionicons name="map-outline" size={48} color="#9333EA" />
@@ -20,15 +42,21 @@ export function SafeMapView({ children, style, ...props }) {
       {children}
     </View>
   );
-}
+});
 
-// No-op Marker
 export function SafeMarker(props) {
+  if (Platform.OS === 'web' && WebMaps?.Marker) {
+    const WebMarker = WebMaps.Marker;
+    return <WebMarker {...props} />;
+  }
   return null;
 }
 
-// No-op MapViewDirections
 export function SafeMapViewDirections(props) {
+  if (Platform.OS === 'web' && WebDirections) {
+    const WebDirectionsComp = WebDirections.default || WebDirections;
+    return <WebDirectionsComp {...props} />;
+  }
   return null;
 }
 

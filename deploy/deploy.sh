@@ -5,7 +5,7 @@ set -euo pipefail
 # Nhiquela Ecosystem — Script de Deploy para Producao (Linux / Ubuntu / Debian)
 # ==============================================================================
 # Variaveis opcionais de ambiente:
-#   APP_DIR=/var/www/nhiquela
+#   APP_DIR=/var/www/Nhiquela
 #   BRANCH=main
 #   PM2_APP=nhiquela-backend
 #   VITE_API_URL=https://api.nhiquelaservicos.com
@@ -107,10 +107,14 @@ deploy_backend() {
   cd "$dir"
 
   if [ ! -f ".env.production" ]; then
-    log "AVISO: .env.production nao encontrado em $dir — certifique-se de configurar as variaveis de producao."
+    if [ -f ".env" ]; then
+      log "Aviso: .env.production nao encontrado — usando fallback para .env."
+    else
+      log "AVISO: nem .env.production nem .env encontrado em $dir — certifique-se de configurar as variaveis de producao."
+    fi
   fi
 
-  npm install --omit=dev
+  npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
   if command -v pm2 >/dev/null 2>&1; then
     if pm2 describe "$PM2_APP" >/dev/null 2>&1; then
@@ -130,12 +134,12 @@ deploy_web() {
   log "Build Web ($dir)..."
   cd "$dir"
 
-  npm install
+  npm install --legacy-peer-deps --no-audit --no-fund
 
   if ! VITE_API_URL="$VITE_API_URL" npm run build; then
     log "Falha inicial no Vite build (possivel bug de opcional Linux no Rollup). A reinstalar dependencias..."
     rm -rf node_modules package-lock.json
-    npm install
+    npm install --legacy-peer-deps --no-audit --no-fund
     VITE_API_URL="$VITE_API_URL" npm run build
   fi
 
@@ -161,8 +165,8 @@ deploy_pwas() {
     log "Build PWA [$app] (API: $API_BASE_URL)..."
     cd "$dir"
 
-    npm install
-    NODE_ENV=production EXPO_PUBLIC_API_URL="$API_BASE_URL" npm run build:web
+    npm install --legacy-peer-deps --no-audit --no-fund
+    NODE_ENV=production EXPO_PUBLIC_API_URL="$API_BASE_URL" EXPO_PUBLIC_SOCKET_URL="$VITE_API_URL" REACT_APP_SOCKET_URL="$VITE_API_URL" npm run build:web
     verify_pwa_dist "$dir"
     log "PWA [$app] pronto e validado em $dir/dist"
   done

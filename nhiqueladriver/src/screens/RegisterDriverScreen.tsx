@@ -139,7 +139,7 @@ export default function RegisterDriverScreen({ navigation }: any) {
     const getImageUrl = (path: string) => {
         if (!path) return '';
         if (path.startsWith('http')) return path;
-        const baseUrl = API_BASE_URL.replace('/api', '');
+        const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
         return path.startsWith('/') ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
     };
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   Platform,
   StyleSheet,
@@ -7,7 +7,15 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import api from '../hooks/createConnectionApi';
+import {
+  getNotificationPermission,
+  isWebPushSupported,
+  subscribeToWebPush,
+  syncExistingWebPush,
+} from '../utils/webPush';
 
 function isIosSafariBrowser() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return false;
@@ -32,6 +40,18 @@ export default function PwaMobileShell({
 }) {
   const { width } = useWindowDimensions();
   const [showIosBanner, setShowIosBanner] = useState(false);
+  const [showPushPrompt, setShowPushPrompt] = useState(false);
+  const [subscribingPush, setSubscribingPush] = useState(false);
+
+  const readCurrentUserId = useCallback(async () => {
+    try {
+      const raw = await AsyncStorage.getItem('userData');
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?._id || parsed?.id || null;
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
@@ -67,7 +87,36 @@ export default function PwaMobileShell({
     if (!dismissed && isIosSafariBrowser() && !isStandaloneMode()) {
       setShowIosBanner(true);
     }
-  }, [appName]);
+
+    const pushKey = `@${appName.toLowerCase()}:webpush_prompt_dismissed`;
+    let pushDismissed = false;
+    try {
+      pushDismissed = window.localStorage?.getItem(pushKey) === 'true';
+    } catch {
+      pushDismissed = false;
+    }
+
+    const syncPush = async () => {
+      const uid = await readCurrentUserId();
+      const perm = getNotificationPermission();
+      if (perm === 'granted') {
+        await syncExistingWebPush({ api, userId: uid });
+        setShowPushPrompt(false);
+      } else if (perm === 'default' && isWebPushSupported() && !pushDismissed) {
+        setShowPushPrompt(true);
+      }
+    };
+
+    syncPush();
+    const interval = setInterval(async () => {
+      if (getNotificationPermission() === 'granted') {
+        const uid = await readCurrentUserId();
+        if (uid) syncExistingWebPush({ api, userId: uid });
+      }
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [appName, readCurrentUserId]);
 
   if (Platform.OS !== 'web') {
     return children;
@@ -79,6 +128,27 @@ export default function PwaMobileShell({
       window.localStorage?.setItem(`@${appName.toLowerCase()}:ios_pwa_banner_dismissed`, 'true');
     } catch {
       // ignore
+    }
+  };
+
+  const dismissPushPrompt = () => {
+    setShowPushPrompt(false);
+    try {
+      window.localStorage?.setItem(`@${appName.toLowerCase()}:webpush_prompt_dismissed`, 'true');
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleEnablePush = async () => {
+    if (subscribingPush) return;
+    setSubscribingPush(true);
+    try {
+      const uid = await readCurrentUserId();
+      await subscribeToWebPush({ api, userId: uid });
+      setShowPushPrompt(false);
+    } finally {
+      setSubscribingPush(false);
     }
   };
 
@@ -97,6 +167,18 @@ export default function PwaMobileShell({
             </View>
             <TouchableOpacity onPress={dismissBanner} style={styles.iosBannerClose}>
               <Ionicons name="close" size={18} color="#475569" />
+            </TouchableOpacity>
+          </View>
+        )}
+        {showPushPrompt && (
+          <View style={styles.pushBanner}>
+            <Ionicons name="notifications-outline" size={18} color="#7F00FF" />
+            <Text style={styles.pushBannerText}>Ative as notificações para receber alertas de pedidos.</Text>
+            <TouchableOpacity onPress={handleEnablePush} style={styles.pushEnableBtn} disabled={subscribingPush}>
+              <Text style={styles.pushEnableBtnText}>{subscribingPush ? 'A ativar...' : 'Ativar'}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={dismissPushPrompt} style={styles.iosBannerClose}>
+              <Ionicons name="close" size={16} color="#64748B" />
             </TouchableOpacity>
           </View>
         )}
@@ -168,5 +250,32 @@ const styles = StyleSheet.create({
   },
   iosBannerClose: {
     padding: 4,
+  },
+  pushBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FAF5FF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E9D5FF',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  pushBannerText: {
+    flex: 1,
+    fontSize: 11.5,
+    color: '#334155',
+    fontWeight: '600',
+  },
+  pushEnableBtn: {
+    backgroundColor: '#7F00FF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  pushEnableBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

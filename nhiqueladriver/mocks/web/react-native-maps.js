@@ -8,22 +8,37 @@ import React, {
   useImperativeHandle,
 } from 'react';
 import { View, StyleSheet } from 'react-native';
-import L from 'leaflet';
+import * as LeafletNS from 'leaflet';
+
+const L = LeafletNS.default || LeafletNS;
 
 export const PROVIDER_GOOGLE = 'google';
 export const PROVIDER_DEFAULT = null;
 
+const OSM_LIGHT_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const CARTO_VOYAGER_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+const CARTO_DARK_URL = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+
 const MapContext = createContext(null);
 
-function ensureLeafletCss() {
+function ensureLeafletCss(onCssLoaded) {
   if (typeof document === 'undefined') return;
 
-  if (!document.getElementById('leaflet-css')) {
-    const link = document.createElement('link');
+  let link = document.getElementById('leaflet-css');
+  if (!link) {
+    link = document.createElement('link');
     link.id = 'leaflet-css';
     link.rel = 'stylesheet';
     link.href = '/leaflet.css';
     document.head.appendChild(link);
+  }
+  if (onCssLoaded && !link.dataset.nhqBound) {
+    link.dataset.nhqBound = '1';
+    link.addEventListener('load', () => {
+      try {
+        onCssLoaded();
+      } catch (_) {}
+    });
   }
 
   if (!document.getElementById('nhiquela-leaflet-fixes')) {
@@ -31,8 +46,8 @@ function ensureLeafletCss() {
     style.id = 'nhiquela-leaflet-fixes';
     style.textContent = `
       .leaflet-container {
-        width: 100%;
-        height: 100%;
+        width: 100% !important;
+        height: 100% !important;
         font-family: inherit;
         z-index: 0;
         background: #e2e8f0;
@@ -94,12 +109,15 @@ const MapView = forwardRef(
       onRegionChangeComplete,
       scrollEnabled = true,
       zoomEnabled = true,
+      showsUserLocation = false,
     },
     ref
   ) => {
     const containerRef = useRef(null);
     const mapInstanceRef = useRef(null);
     const tileLayerRef = useRef(null);
+    const userDotRef = useRef(null);
+    const userHaloRef = useRef(null);
     const callbacksRef = useRef({ onPress, onLongPress, onRegionChangeComplete });
     callbacksRef.current = { onPress, onLongPress, onRegionChangeComplete };
 
@@ -113,9 +131,14 @@ const MapView = forwardRef(
     };
 
     useEffect(() => {
-      ensureLeafletCss();
       const el = containerRef.current;
       if (!el || mapInstanceRef.current) return;
+
+      ensureLeafletCss(() => {
+        try {
+          mapInstanceRef.current?.invalidateSize();
+        } catch (_) {}
+      });
 
       const initLat = Number(startTarget.latitude ?? -25.9692);
       const initLng = Number(startTarget.longitude ?? 32.5732);
@@ -135,14 +158,21 @@ const MapView = forwardRef(
       });
 
       const isDark = Array.isArray(customMapStyle) && customMapStyle.length > 0;
-      const tileUrl = isDark
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+      let tileUrl = isDark ? CARTO_DARK_URL : OSM_LIGHT_URL;
+      let tileErrors = 0;
+      let switchedToFallback = false;
 
-      tileLayerRef.current = L.tileLayer(tileUrl, {
-        maxZoom: 19,
-        crossOrigin: true,
-      }).addTo(map);
+      const tileLayer = L.tileLayer(tileUrl, { maxZoom: 19 }).addTo(map);
+      tileLayer.on('tileerror', () => {
+        tileErrors += 1;
+        if (!switchedToFallback && !isDark && tileErrors >= 3) {
+          switchedToFallback = true;
+          try {
+            tileLayer.setUrl(CARTO_VOYAGER_URL);
+          } catch (_) {}
+        }
+      });
+      tileLayerRef.current = tileLayer;
 
       map.on('click', (e) => {
         callbacksRef.current.onPress?.({
@@ -180,30 +210,37 @@ const MapView = forwardRef(
       mapInstanceRef.current = map;
       setMapInstance(map);
 
-      const invalidateTimer = setTimeout(() => {
+      const invalidate = () => {
         try {
           map.invalidateSize();
         } catch (_) {}
-      }, 150);
+      };
+      const t1 = setTimeout(invalidate, 150);
+      const t2 = setTimeout(invalidate, 600);
 
       let observer = null;
       if (typeof ResizeObserver !== 'undefined') {
-        observer = new ResizeObserver(() => {
-          try {
-            map.invalidateSize();
-          } catch (_) {}
-        });
+        observer = new ResizeObserver(invalidate);
         observer.observe(el);
+      }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('resize', invalidate);
       }
 
       return () => {
-        clearTimeout(invalidateTimer);
+        clearTimeout(t1);
+        clearTimeout(t2);
         if (observer) observer.disconnect();
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('resize', invalidate);
+        }
         try {
           map.remove();
         } catch (_) {}
         mapInstanceRef.current = null;
         tileLayerRef.current = null;
+        userDotRef.current = null;
+        userHaloRef.current = null;
         setMapInstance(null);
       };
     }, []);
@@ -213,13 +250,59 @@ const MapView = forwardRef(
       const map = mapInstanceRef.current;
       if (!map || !tileLayerRef.current) return;
       const isDark = Array.isArray(customMapStyle) && customMapStyle.length > 0;
-      const nextUrl = isDark
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-        : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+      const nextUrl = isDark ? CARTO_DARK_URL : OSM_LIGHT_URL;
       if (tileLayerRef.current._url !== nextUrl) {
         tileLayerRef.current.setUrl(nextUrl);
       }
     }, [customMapStyle]);
+
+    // Show blue GPS dot when showsUserLocation is enabled
+    useEffect(() => {
+      const map = mapInstanceRef.current;
+      if (!map || !showsUserLocation || typeof navigator === 'undefined' || !navigator.geolocation) {
+        if (userDotRef.current) {
+          userDotRef.current.remove();
+          userDotRef.current = null;
+        }
+        if (userHaloRef.current) {
+          userHaloRef.current.remove();
+          userHaloRef.current = null;
+        }
+        return;
+      }
+
+      let cancelled = false;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (cancelled || !mapInstanceRef.current) return;
+          const pair = [pos.coords.latitude, pos.coords.longitude];
+          if (userHaloRef.current) userHaloRef.current.remove();
+          if (userDotRef.current) userDotRef.current.remove();
+
+          userHaloRef.current = L.circle(pair, {
+            radius: Math.min(Math.max(pos.coords.accuracy || 40, 25), 250),
+            color: '#2563EB',
+            fillColor: '#3B82F6',
+            fillOpacity: 0.16,
+            weight: 1,
+          }).addTo(mapInstanceRef.current);
+
+          userDotRef.current = L.circleMarker(pair, {
+            radius: 7,
+            color: '#FFFFFF',
+            weight: 2.5,
+            fillColor: '#2563EB',
+            fillOpacity: 1,
+          }).addTo(mapInstanceRef.current);
+        },
+        () => {},
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+      );
+
+      return () => {
+        cancelled = true;
+      };
+    }, [mapInstance, showsUserLocation]);
 
     // Sync controlled `region` changes
     useEffect(() => {
@@ -284,7 +367,15 @@ const MapView = forwardRef(
       <View style={[styles.container, style]}>
         <div
           ref={containerRef}
-          style={{ width: '100%', height: '100%', minHeight: 200 }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            width: '100%',
+            height: '100%',
+          }}
         />
         <MapContext.Provider value={mapInstance}>{children}</MapContext.Provider>
       </View>
@@ -310,9 +401,10 @@ export function Marker({
   const pair = toLatLngPair(coordinate);
   const lat = pair ? pair[0] : null;
   const lng = pair ? pair[1] : null;
+  const hasCoord = lat !== null && lng !== null;
 
   useEffect(() => {
-    if (!map || lat === null || lng === null) return;
+    if (!map || !hasCoord) return;
 
     const marker = L.marker([lat, lng], {
       draggable: Boolean(draggable),
@@ -344,7 +436,7 @@ export function Marker({
       marker.remove();
       markerRef.current = null;
     };
-  }, [map, draggable]);
+  }, [map, draggable, hasCoord]);
 
   useEffect(() => {
     if (!markerRef.current || lat === null || lng === null) return;
@@ -408,10 +500,13 @@ export function Circle({ center, radius = 100, strokeColor = '#7F00FF', fillColo
   const map = useContext(MapContext);
   const circleRef = useRef(null);
   const pair = toLatLngPair(center);
+  const lat = pair ? pair[0] : null;
+  const lng = pair ? pair[1] : null;
+  const hasCenter = lat !== null && lng !== null;
 
   useEffect(() => {
-    if (!map || !pair) return;
-    const circle = L.circle(pair, {
+    if (!map || !hasCenter) return;
+    const circle = L.circle([lat, lng], {
       radius: Number(radius) || 100,
       color: strokeColor,
       fillColor,
@@ -423,13 +518,13 @@ export function Circle({ center, radius = 100, strokeColor = '#7F00FF', fillColo
       circle.remove();
       circleRef.current = null;
     };
-  }, [map]);
+  }, [map, hasCenter]);
 
   useEffect(() => {
-    if (!circleRef.current || !pair) return;
-    circleRef.current.setLatLng(pair);
+    if (!circleRef.current || !hasCenter) return;
+    circleRef.current.setLatLng([lat, lng]);
     circleRef.current.setRadius(Number(radius) || 100);
-  }, [pair?.[0], pair?.[1], radius]);
+  }, [lat, lng, radius, hasCenter]);
 
   return null;
 }
@@ -484,9 +579,10 @@ export function Callout({ children }) {
 const styles = StyleSheet.create({
   container: {
     position: 'relative',
+    flex: 1,
     overflow: 'hidden',
     backgroundColor: '#E2E8F0',
-    minHeight: 200,
+    minHeight: 220,
     width: '100%',
   },
 });

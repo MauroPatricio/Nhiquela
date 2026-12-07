@@ -972,7 +972,7 @@ export default function ImportCustomerScreen() {
                             <img 
                               src={(selectedImport.productImage || selectedImport.image).startsWith('http') 
                                 ? (selectedImport.productImage || selectedImport.image) 
-                                : `${api.defaults.baseURL.replace('/api', '')}${selectedImport.productImage || selectedImport.image}`} 
+                                : `${api.defaults.baseURL.replace(/\/api\/?$/, '')}${selectedImport.productImage || selectedImport.image}`} 
                               alt="Foto do Produto" 
                               className="img-fluid rounded"
                               style={{ maxHeight: '140px', maxWidth: '100%', objectFit: 'contain' }}

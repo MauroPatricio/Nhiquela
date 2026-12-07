@@ -3,6 +3,7 @@ import expressAsyncHandler from 'express-async-handler';
 import NotificationToken from '../models/NotificationToken.js';
 import { Expo } from 'expo-server-sdk';
 import { sendNotification } from '../utils/sendNotification.js';
+import { getVapidPublicKey } from '../utils/webPush.js';
 
 const notificationRouter = express.Router();
 const expo = new Expo();
@@ -129,5 +130,60 @@ notificationRouter.post(
   })
 );
 
+
+// Chave publica VAPID para subscricoes Web Push (PWA)
+notificationRouter.get('/vapid-public-key', (req, res) => {
+  try {
+    const publicKey = getVapidPublicKey();
+    res.status(200).json({ publicKey });
+  } catch (err) {
+    res.status(500).json({ message: 'Erro ao obter chave VAPID.', error: err.message });
+  }
+});
+
+// Guardar ou atualizar subscricao Web Push (PWA Android/iOS/Desktop)
+notificationRouter.post(
+  '/web-subscribe',
+  expressAsyncHandler(async (req, res) => {
+    const { subscription, userId } = req.body || {};
+    if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
+      return res.status(400).json({ message: 'Subscricao Web Push invalida.' });
+    }
+
+    const deviceToken = `webpush:${JSON.stringify(subscription)}`;
+    const existing = await NotificationToken.findOne({ deviceToken });
+    if (existing) {
+      if (userId && String(existing.user || '') !== String(userId)) {
+        existing.user = userId;
+        await existing.save();
+      }
+    } else {
+      await NotificationToken.create({
+        deviceToken,
+        user: userId || null,
+        platform: 'web',
+      });
+    }
+
+    res.status(200).json({ message: 'Subscricao Web Push guardada com sucesso.' });
+  })
+);
+
+// Remover subscricao Web Push pelo endpoint
+notificationRouter.post(
+  '/web-unsubscribe',
+  expressAsyncHandler(async (req, res) => {
+    const { endpoint } = req.body || {};
+    if (!endpoint) {
+      return res.status(400).json({ message: 'Endpoint obrigatorio.' });
+    }
+    const escaped = String(endpoint).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    await NotificationToken.deleteMany({
+      platform: 'web',
+      deviceToken: { $regex: escaped },
+    });
+    res.status(200).json({ message: 'Subscricao Web Push removida.' });
+  })
+);
 
 export default notificationRouter;

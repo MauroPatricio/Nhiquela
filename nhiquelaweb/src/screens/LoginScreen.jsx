@@ -158,51 +158,129 @@ export default function LoginScreen() {
 
   return (
     <div
+      className="nhq-login-page"
       style={{
-        minHeight: '100vh',
         backgroundColor: '#0F172A',
         backgroundImage: 'radial-gradient(at 0% 0%, rgba(138, 43, 226, 0.18) 0px, transparent 50%), radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.14) 0px, transparent 50%)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '24px 16px',
         fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
       }}
     >
+      <style>{`
+        .nhq-login-page {
+          min-height: 100dvh;
+          padding: 12px 16px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-sizing: border-box;
+        }
+        .nhq-login-card {
+          width: 100%;
+          max-width: 1040px;
+          background-color: #FFFFFF;
+          border-radius: 22px;
+          box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.4), 0 0 40px rgba(138, 43, 226, 0.15);
+          overflow: hidden;
+          display: grid;
+          grid-template-columns: 0.92fr 1.08fr;
+          max-height: calc(100dvh - 24px);
+        }
+        .nhq-login-hero {
+          background: linear-gradient(135deg, #1E1B4B 0%, #311042 50%, #0F172A 100%);
+          padding: 28px 32px;
+          color: #FFFFFF;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          position: relative;
+          overflow: hidden;
+        }
+        .nhq-login-form-panel {
+          padding: 24px 32px;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
+        .nhq-login-pill-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 6px;
+        }
+        .nhq-login-pill {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 5px;
+          padding: 6px 8px;
+          border-radius: 9999px;
+          font-size: 11px;
+          font-weight: 700;
+          white-space: nowrap;
+          text-decoration: none;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+          transition: transform 0.15s ease, opacity 0.15s ease;
+        }
+        .nhq-login-pill:hover {
+          transform: translateY(-1px);
+          opacity: 0.92;
+        }
+        .nhq-login-pill--dark {
+          background-color: #0F172A;
+          color: #FFFFFF;
+          border: 1px solid #0F172A;
+        }
+        .nhq-login-pill--outline {
+          background-color: #FFFFFF;
+          color: #0F172A;
+          border: 1px solid #CBD5E1;
+        }
+        @media (min-width: 768px) {
+          .nhq-login-page {
+            height: 100dvh;
+            overflow: hidden;
+          }
+        }
+        @media (max-height: 680px) and (min-width: 768px) {
+          .nhq-login-hero {
+            padding: 20px 28px;
+          }
+          .nhq-login-form-panel {
+            padding: 16px 28px;
+          }
+        }
+        @media (max-width: 767px) {
+          .nhq-login-card {
+            grid-template-columns: 1fr;
+            max-height: none;
+          }
+          .nhq-login-hero {
+            padding: 22px 20px;
+          }
+          .nhq-login-form-panel {
+            padding: 22px 20px;
+          }
+        }
+        @media (max-width: 480px) {
+          .nhq-login-pill-grid {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+
       {/* CARD PRINCIPAL COM SPLIT LAYOUT PROFISSIONAL */}
-      <div
-        style={{
-          width: '100%',
-          maxWidth: '1000px',
-          backgroundColor: '#FFFFFF',
-          borderRadius: '24px',
-          boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.4), 0 0 40px rgba(138, 43, 226, 0.15)',
-          overflow: 'hidden',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))'
-        }}
-      >
+      <div className="nhq-login-card">
         {/* LADO ESQUERDO: PAINEL DE HERO / MARCA */}
-        <div
-          style={{
-            background: 'linear-gradient(135deg, #1E1B4B 0%, #311042 50%, #0F172A 100%)',
-            padding: '48px 40px',
-            color: '#FFFFFF',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            position: 'relative',
-            overflow: 'hidden'
-          }}
-        >
+        <div className="nhq-login-hero">
           {/* Círculo decorativo de fundo */}
           <div
             style={{
               position: 'absolute',
               top: '-60px',
               right: '-60px',
-              width: '240px',
-              height: '240px',
+              width: '220px',
+              height: '220px',
               borderRadius: '50%',
               background: 'radial-gradient(circle, rgba(138, 43, 226, 0.35) 0%, rgba(0, 0, 0, 0) 70%)',
               pointerEvents: 'none'
@@ -211,17 +289,17 @@ export default function LoginScreen() {
 
           <div>
             {/* Logo e Nome da Marca */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', marginBottom: '40px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '22px' }}>
               <img
                 src="/nhiquela-icon.png"
                 alt="Nhiquela"
                 style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '12px',
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '11px',
                   objectFit: 'contain',
                   backgroundColor: '#FFFFFF',
-                  padding: '6px',
+                  padding: '5px',
                   boxShadow: '0 4px 14px rgba(0,0,0,0.2)'
                 }}
                 onError={(e) => {
@@ -229,40 +307,40 @@ export default function LoginScreen() {
                 }}
               />
               <div>
-                <h3 style={{ margin: 0, fontSize: '22px', fontWeight: '800', letterSpacing: '-0.5px', color: '#FFFFFF' }}>
+                <h3 style={{ margin: 0, fontSize: '20px', fontWeight: '800', letterSpacing: '-0.5px', color: '#FFFFFF' }}>
                   nhiquela
                 </h3>
-                <span style={{ fontSize: '11px', color: '#A5B4FC', fontWeight: '700', letterSpacing: '0.8px' }}>
+                <span style={{ fontSize: '10.5px', color: '#A5B4FC', fontWeight: '700', letterSpacing: '0.8px' }}>
                   {t('login.taglineHero', 'LOGÍSTICA & PLATAFORMA ONLINE')}
                 </span>
               </div>
             </div>
 
-            <h2 style={{ fontSize: '28px', fontWeight: '800', lineHeight: '1.3', marginBottom: '16px', color: '#F8FAFC' }}>
+            <h2 style={{ fontSize: '23px', fontWeight: '800', lineHeight: '1.25', marginBottom: '10px', color: '#F8FAFC' }}>
               {t('login.heroTitle', 'A sua plataforma integrada em Moçambique.')}
             </h2>
-            <p style={{ fontSize: '14px', color: '#94A3B8', lineHeight: '1.6', marginBottom: '32px' }}>
+            <p style={{ fontSize: '13px', color: '#94A3B8', lineHeight: '1.5', marginBottom: '20px' }}>
               {t('login.heroSubtitle', 'Gerencie os seus pedidos, acompanhe a frota em tempo real e expanda os seus negócios num único lugar.')}
             </p>
 
             {/* Destaques de Funcionalidades */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', color: '#E2E8F0' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '10px', backgroundColor: 'rgba(138, 43, 226, 0.25)', color: '#C084FC', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', flexShrink: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#E2E8F0' }}>
+                <div style={{ width: '28px', height: '28px', borderRadius: '8px', backgroundColor: 'rgba(138, 43, 226, 0.25)', color: '#C084FC', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', flexShrink: 0 }}>
                   <FontAwesomeIcon icon={faTruck} />
                 </div>
                 <span style={{ fontWeight: '500' }}>{t('login.fleetManagement', 'Gestão de Frota e Entregas')}</span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', color: '#E2E8F0' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '10px', backgroundColor: 'rgba(59, 130, 246, 0.25)', color: '#60A5FA', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#E2E8F0' }}>
+                <div style={{ width: '28px', height: '28px', borderRadius: '8px', backgroundColor: 'rgba(59, 130, 246, 0.25)', color: '#60A5FA', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', flexShrink: 0 }}>
                   <FontAwesomeIcon icon={faStore} />
                 </div>
                 <span style={{ fontWeight: '500' }}>{t('login.supplierPortal', 'Portal de Fornecedores')}</span>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', color: '#E2E8F0' }}>
-                <div style={{ width: '32px', height: '32px', borderRadius: '10px', backgroundColor: 'rgba(16, 185, 129, 0.25)', color: '#34D399', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', color: '#E2E8F0' }}>
+                <div style={{ width: '28px', height: '28px', borderRadius: '8px', backgroundColor: 'rgba(16, 185, 129, 0.25)', color: '#34D399', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', flexShrink: 0 }}>
                   <FontAwesomeIcon icon={faShieldAlt} />
                 </div>
                 <span style={{ fontWeight: '500' }}>{t('login.guaranteedSecurity', 'Segurança Garantida')}</span>
@@ -270,30 +348,30 @@ export default function LoginScreen() {
             </div>
           </div>
 
-          <div style={{ marginTop: '40px', paddingTop: '20px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#94A3B8' }}>
+          <div style={{ marginTop: '20px', paddingTop: '14px', borderTop: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#94A3B8' }}>
             <FontAwesomeIcon icon={faCheckCircle} style={{ color: '#34D399' }} />
             <span>{t('login.copyright', '© 2026 Nhiquela. Todos os direitos reservados.')}</span>
           </div>
         </div>
 
         {/* LADO DIREITO: FORMULÁRIO DE LOGIN */}
-        <div style={{ padding: '48px 40px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '32px' }}>
+        <div className="nhq-login-form-panel">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px', gap: '12px' }}>
             <div>
-              <h2 style={{ fontSize: '24px', fontWeight: '800', color: '#0F172A', marginBottom: '8px', letterSpacing: '-0.5px' }}>
+              <h2 style={{ fontSize: '21px', fontWeight: '800', color: '#0F172A', marginBottom: '4px', letterSpacing: '-0.5px' }}>
                 {t('login.welcome', 'Iniciar Sessão')}
               </h2>
-              <p style={{ margin: 0, fontSize: '14px', color: '#64748B' }}>
+              <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>
                 {t('login.subtitle', 'Aceda à sua conta de Cliente, Parceiro ou Fornecedor')}
               </p>
             </div>
             <LanguageSelector variant="light" />
           </div>
 
-          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {/* Campo E-mail / Telemóvel */}
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: '700', color: '#334155', marginBottom: '8px' }}>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: '700', color: '#334155', marginBottom: '5px' }}>
                 {t('login.emailLabel', 'E-mail ou Número de Telemóvel')}
               </label>
               <div
@@ -302,15 +380,15 @@ export default function LoginScreen() {
                   alignItems: 'center',
                   backgroundColor: '#F8FAFC',
                   border: '1.5px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '0 14px',
+                  borderRadius: '10px',
+                  padding: '0 12px',
                   transition: 'all 0.2s ease',
                   boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
                 }}
               >
                 <FontAwesomeIcon
                   icon={emailOrPhone.includes('@') ? faEnvelope : faMobileAlt}
-                  style={{ color: '#94A3B8', fontSize: '15px', marginRight: '12px' }}
+                  style={{ color: '#94A3B8', fontSize: '14px', marginRight: '10px' }}
                 />
                 <input
                   type="text"
@@ -320,10 +398,10 @@ export default function LoginScreen() {
                   required
                   style={{
                     width: '100%',
-                    padding: '13px 0',
+                    padding: '10px 0',
                     border: 'none',
                     backgroundColor: 'transparent',
-                    fontSize: '14px',
+                    fontSize: '13.5px',
                     color: '#0F172A',
                     outline: 'none',
                     fontWeight: '500'
@@ -334,8 +412,8 @@ export default function LoginScreen() {
 
             {/* Campo Palavra-passe */}
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label style={{ fontSize: '13px', fontWeight: '700', color: '#334155', margin: 0 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '5px' }}>
+                <label style={{ fontSize: '12px', fontWeight: '700', color: '#334155', margin: 0 }}>
                   {t('login.passwordLabel', 'Palavra-passe')}
                 </label>
                 <a href="#" style={{ fontSize: '12px', fontWeight: '700', color: '#8A2BE2', textDecoration: 'none' }}>
@@ -348,13 +426,13 @@ export default function LoginScreen() {
                   alignItems: 'center',
                   backgroundColor: '#F8FAFC',
                   border: '1.5px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '0 14px',
+                  borderRadius: '10px',
+                  padding: '0 12px',
                   transition: 'all 0.2s ease',
                   boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
                 }}
               >
-                <FontAwesomeIcon icon={faLock} style={{ color: '#94A3B8', fontSize: '15px', marginRight: '12px' }} />
+                <FontAwesomeIcon icon={faLock} style={{ color: '#94A3B8', fontSize: '14px', marginRight: '10px' }} />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   placeholder={t('login.passwordPlaceholder', 'A sua palavra-passe')}
@@ -363,10 +441,10 @@ export default function LoginScreen() {
                   required
                   style={{
                     width: '100%',
-                    padding: '13px 0',
+                    padding: '10px 0',
                     border: 'none',
                     backgroundColor: 'transparent',
-                    fontSize: '14px',
+                    fontSize: '13.5px',
                     color: '#0F172A',
                     outline: 'none',
                     fontWeight: '500'
@@ -397,14 +475,14 @@ export default function LoginScreen() {
                 id="rememberMe"
                 defaultChecked
                 style={{
-                  width: '16px',
-                  height: '16px',
+                  width: '15px',
+                  height: '15px',
                   borderRadius: '4px',
                   accentColor: '#8A2BE2',
                   cursor: 'pointer'
                 }}
               />
-              <label htmlFor="rememberMe" style={{ fontSize: '13px', color: '#64748B', cursor: 'pointer', fontWeight: '500' }}>
+              <label htmlFor="rememberMe" style={{ fontSize: '12.5px', color: '#64748B', cursor: 'pointer', fontWeight: '500' }}>
                 Lembrar-me neste dispositivo
               </label>
             </div>
@@ -415,12 +493,12 @@ export default function LoginScreen() {
               disabled={loading}
               style={{
                 width: '100%',
-                padding: '14px',
-                borderRadius: '12px',
+                padding: '11px',
+                borderRadius: '10px',
                 border: 'none',
                 background: 'linear-gradient(135deg, #8A2BE2 0%, #6D28D9 100%)',
                 color: '#FFFFFF',
-                fontSize: '15px',
+                fontSize: '14px',
                 fontWeight: '800',
                 cursor: loading ? 'not-allowed' : 'pointer',
                 display: 'flex',
@@ -429,7 +507,7 @@ export default function LoginScreen() {
                 gap: '8px',
                 boxShadow: '0 8px 20px -4px rgba(138, 43, 226, 0.4)',
                 transition: 'all 0.2s ease',
-                marginTop: '8px'
+                marginTop: '2px'
               }}
             >
               {loading ? (
@@ -446,8 +524,8 @@ export default function LoginScreen() {
           </form>
 
           {/* Link para Registro */}
-          <div style={{ textAlign: 'center', marginTop: '24px', paddingTop: '16px', borderTop: '1px solid #F1F5F9' }}>
-            <p style={{ margin: 0, fontSize: '14px', color: '#64748B' }}>
+          <div style={{ textAlign: 'center', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #F1F5F9' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>
               {t('login.noAccount', 'Ainda não possui uma conta?')}{' '}
               <Link to={signupClientUrl} style={{ color: '#8A2BE2', fontWeight: '800', textDecoration: 'none' }}>
                 {t('login.registerHere', 'Registar-se aqui')}
@@ -455,49 +533,108 @@ export default function LoginScreen() {
             </p>
           </div>
 
-          {/* SEÇÃO DOWNLOAD DOS APLICATIVOS GOOGLE PLAY */}
-          <div style={{ marginTop: '28px', paddingTop: '20px', borderTop: '1px solid #E2E8F0', textAlign: 'center' }}>
-            <h6 className="fw-bold text-dark mb-3" style={{ fontSize: '14px' }}>
+          {/* SEÇÃO DOWNLOAD DOS APLICATIVOS GOOGLE PLAY & WEB (PWA) */}
+          <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #E2E8F0', textAlign: 'center' }}>
+            <div style={{ fontSize: '12px', fontWeight: '700', color: '#0F172A', marginBottom: '8px' }}>
               {t('login.downloadPlay', 'Baixe a nhiquela na Google Play')}
-            </h6>
-            <div className="d-flex flex-wrap justify-content-center gap-2">
+            </div>
+            <div className="nhq-login-pill-grid">
               <a
-                href="https://play.google.com/store"
+                href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelaa"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn-dark rounded-pill py-2 px-3 fw-bold small d-inline-flex align-items-center gap-2 shadow-sm"
-                style={{ fontSize: '12px' }}
+                className="nhq-login-pill nhq-login-pill--dark"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0 }}>
                   <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z"/>
                 </svg>
                 <span>{t('login.clientApp', 'App Cliente')}</span>
               </a>
 
               <a
-                href="https://play.google.com/store"
+                href="https://play.google.com/store/apps/details?id=com.mpatricio.nhiquelap"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn-outline-dark rounded-pill py-2 px-3 fw-bold small d-inline-flex align-items-center gap-2 shadow-sm"
-                style={{ fontSize: '12px' }}
+                className="nhq-login-pill nhq-login-pill--outline"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0 }}>
                   <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z"/>
                 </svg>
                 <span>{t('login.supplierApp', 'App Fornecedor')}</span>
               </a>
 
               <a
-                href="https://play.google.com/store"
+                href="https://play.google.com/store/apps/details?id=com.nhiquela.driver"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn-outline-dark rounded-pill py-2 px-3 fw-bold small d-inline-flex align-items-center gap-2 shadow-sm"
-                style={{ fontSize: '12px' }}
+                className="nhq-login-pill nhq-login-pill--outline"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style={{ flexShrink: 0 }}>
                   <path d="M3,20.5V3.5C3,2.91 3.34,2.39 3.84,2.15L13.69,12L3.84,21.85C3.34,21.6 3,21.09 3,20.5M16.81,15.12L18.81,13.97C19.46,13.6 19.46,12.4 18.81,12.03L16.81,10.88L14.83,12.86L16.81,15.12M4.6,1.44L14.12,10.96L12,13.08L4.6,1.44M4.6,22.56L12,10.92L14.12,13.04L4.6,22.56Z"/>
                 </svg>
                 <span>{t('login.driverApp', 'App Motorista')}</span>
+              </a>
+            </div>
+
+            <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '10px', marginBottom: '6px', fontWeight: 700 }}>
+              {t('login.accessWebPwa', 'Ou aceda diretamente via Web (PWA)')}
+            </div>
+            <div className="nhq-login-pill-grid">
+              <a
+                href="https://cliente.nhiquelaservicos.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nhq-login-pill"
+                style={{
+                  color: '#7F00FF',
+                  backgroundColor: '#FAF5FF',
+                  border: '1px solid rgba(127, 0, 255, 0.25)'
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+                <span>{t('login.clientPwa', 'Web Cliente')}</span>
+              </a>
+
+              <a
+                href="https://fornecedor.nhiquelaservicos.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nhq-login-pill"
+                style={{
+                  color: '#059669',
+                  backgroundColor: '#F0FDF4',
+                  border: '1px solid rgba(16, 185, 129, 0.28)'
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+                <span>{t('login.supplierPwa', 'Web Fornecedor')}</span>
+              </a>
+
+              <a
+                href="https://motorista.nhiquelaservicos.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nhq-login-pill"
+                style={{
+                  color: '#2563EB',
+                  backgroundColor: '#EFF6FF',
+                  border: '1px solid rgba(37, 99, 235, 0.25)'
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="2" y1="12" x2="22" y2="12" />
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+                </svg>
+                <span>{t('login.driverPwa', 'Web Motorista')}</span>
               </a>
             </div>
           </div>

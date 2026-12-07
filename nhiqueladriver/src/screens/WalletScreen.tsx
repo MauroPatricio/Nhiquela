@@ -187,7 +187,7 @@ export default function WalletScreen({ navigation, route }: any) {
   useEffect(() => {
     let socket: any;
     if (user && user._id) {
-      const socketUrl = API_BASE_URL.replace('/api', '');
+      const socketUrl = API_BASE_URL.replace(/\/api\/?$/, '');
       socket = io(socketUrl);
 
       // Join the driver room by emitting onLogin

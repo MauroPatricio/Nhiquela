@@ -7,7 +7,7 @@ class WebsocketService {
     this.listeners = new Map();
     const isDev = process.env.NODE_ENV !== 'production';
     this.SOCKET_URL = process.env.EXPO_PUBLIC_API_URL 
-      ? process.env.EXPO_PUBLIC_API_URL.replace('/api', '') 
+      ? process.env.EXPO_PUBLIC_API_URL.replace(/\/api\/?$/, '') 
       : (isDev ? 'http://localhost:3000' : 'https://api.nhiquelaservicos.com');
   }
 

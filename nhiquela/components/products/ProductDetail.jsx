@@ -174,7 +174,7 @@ const ProductDetail = () => {
   useEffect(() => {
     const isDev = process.env.NODE_ENV !== 'production';
     const import_api = require('../../hooks/createConnectionApi').default;
-    const baseURL = import_api?.defaults?.baseURL?.replace('/api', '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com');
+    const baseURL = import_api?.defaults?.baseURL?.replace(/\/api\/?$/, '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com');
     const productSocket = io(`${baseURL}`, { transports: ['websocket'] });
 
     const sellerId = String(seller?._id || seller?.seller?._id || '');

@@ -17,7 +17,7 @@ export default function useSocket() {
         
         if (!userId) return;
 
-        let socketUrl = process.env.EXPO_PUBLIC_SOCKET_URL || api.defaults.baseURL.replace('/api', '');
+        let socketUrl = process.env.EXPO_PUBLIC_SOCKET_URL || api.defaults.baseURL.replace(/\/api\/?$/, '');
         
         socket = io(socketUrl, { 
           transports: ['websocket'],

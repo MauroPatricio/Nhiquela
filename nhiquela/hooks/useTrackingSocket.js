@@ -16,9 +16,9 @@ export default function useTrackingSocket(orderId) {
     // Initialise socket connection using the env var.
     const isDev = process.env.NODE_ENV !== 'production';
     let socketUrl = process.env.EXPO_PUBLIC_SOCKET_URL || process.env.REACT_APP_SOCKET_URL;
-    if (!socketUrl) {
+    if (!socketUrl || (!isDev && /localhost|127\.0\.0\.1/.test(socketUrl))) {
       const apiUrl = process.env.EXPO_PUBLIC_API_URL || (isDev ? 'http://192.168.0.3:5000' : 'https://api.nhiquelaservicos.com');
-      socketUrl = apiUrl.replace('/api', '');
+      socketUrl = apiUrl.replace(/\/api\/?$/, '');
     }
     const socket = io(socketUrl, { transports: ['websocket'] });
     socketRef.current = socket;

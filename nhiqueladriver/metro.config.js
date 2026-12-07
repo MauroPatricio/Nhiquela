@@ -32,6 +32,7 @@ const WEB_MOCKS = {
   '@react-native-firebase/app': path.resolve(__dirname, 'mocks', 'web', 'firebase-app.js'),
   'react-native-permissions': path.resolve(__dirname, 'mocks', 'web', 'permissions.js'),
   '@react-native-community/geolocation': path.resolve(__dirname, 'mocks', 'web', 'geolocation.js'),
+  'expo-notifications': path.resolve(__dirname, 'mocks', 'web', 'expo-notifications.js'),
 };
 
 config.resolver.assetExts.push('ogg');

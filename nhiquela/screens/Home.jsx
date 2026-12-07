@@ -28,7 +28,7 @@ import useThrottle from '../hooks/useThrottle';
 
 const { width } = Dimensions.get('window');
 const isDev = process.env.NODE_ENV !== 'production';
-const SOCKET_URL = typeof api === 'string' ? api : (api.defaults?.baseURL?.replace('/api', '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com'));
+const SOCKET_URL = typeof api === 'string' ? api : (api.defaults?.baseURL?.replace(/\/api\/?$/, '') || (isDev ? 'http://192.168.0.5:5002' : 'https://api.nhiquelaservicos.com'));
 const socket = io(`${SOCKET_URL}`, { transports: ['websocket'] });
 
 if (Platform.OS !== 'web') {
@@ -484,16 +484,21 @@ responseListener.remove();
   };
 
   const checkPendingNotifications = async () => {
-    const pending = await Notifications.getPresentedNotificationsAsync();
-    pending.forEach(notification => {
-      showMessage({
-        message: "Pedido pendente",
-        description: notification.request.content.body,
-        type: "info",
-        icon: "auto",
-        duration: 3000,
+    if (Platform.OS === 'web') return;
+    try {
+      const pending = await Notifications.getPresentedNotificationsAsync();
+      pending.forEach(notification => {
+        showMessage({
+          message: "Pedido pendente",
+          description: notification.request.content.body,
+          type: "info",
+          icon: "auto",
+          duration: 3000,
+        });
       });
-    });
+    } catch {
+      // Ignore notification retrieval errors on unsupported platforms
+    }
   };
 
   // ------------------- CATEGORIAS -------------------
@@ -747,7 +752,7 @@ responseListener.remove();
           <View style={style.userInfoContainer}>
             {userLogin && userData?.profileImage ? (
               <Image 
-                source={{ uri: userData.profileImage.startsWith('/') ? `${require('../hooks/createConnectionApi').default.defaults.baseURL.replace('/api', '')}${userData.profileImage}` : userData.profileImage }} 
+                source={{ uri: userData.profileImage.startsWith('/') ? `${require('../hooks/createConnectionApi').default.defaults.baseURL.replace(/\/api\/?$/, '')}${userData.profileImage}` : userData.profileImage }} 
                 style={[style.cover, { borderRadius: 20 }]} 
               />
             ) : (

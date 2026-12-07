@@ -5,7 +5,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 import api, { API_BASE_URL } from '../api/apiConfig';
-const SOCKET_URL = API_BASE_URL.replace('/api', '');
+const SOCKET_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 import io from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 const getImageUrl = (path) => {
   if (!path) return null;
   if (path.startsWith('http') || path.startsWith('data:image')) return path;
-  const baseUrl = API_BASE_URL.replace('/api', '');
+  const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
   return path.startsWith('/') ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
 };
 

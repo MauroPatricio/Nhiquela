@@ -10,10 +10,19 @@ process.on('uncaughtException', (error) => {
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 
-const envFile = process.env.NODE_ENV === 'production' ? '.env.production' : '.env';
+const __indexDir = path.dirname(fileURLToPath(import.meta.url));
+const prodEnvPath = path.join(__indexDir, '.env.production');
+const defaultEnvPath = path.join(__indexDir, '.env');
+const envFile =
+  process.env.NODE_ENV === 'production' && fs.existsSync(prodEnvPath)
+    ? prodEnvPath
+    : defaultEnvPath;
 dotenv.config({ path: envFile });
 import mongoose from 'mongoose';
 import seedRoutes from './routes/seedRoutes.js';
@@ -28,7 +37,6 @@ import { createClient } from 'redis';
 import { createAdapter } from '@socket.io/redis-adapter';
 import categoryRouter from './routes/categoryRoutes.js';
 import subcategoryRouter from './routes/subcategoryRoutes.js';
-import path from 'path';
 import provinceRoutes from './routes/provinceRoutes.js';
 import documentTypeRoutes from './routes/documentTypeRoutes.js';
 import qualityTypeRouter from './routes/qualityTypeRoutes.js';
@@ -40,7 +48,6 @@ import requestServiceRoutes from './routes/requestServiceRoutes.js';
 import osrmRoutes from './routes/osrmRoutes.js';
 import bodyParser from 'body-parser';
 import cartRoutes from './routes/cartRoutes.js';
-import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { readFile } from 'fs/promises';
 import './firebase.js';
@@ -142,13 +149,17 @@ app.set('trust proxy', 1);
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
-app.use(cors({
+const corsOptions = {
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     return callback(null, origin);
   },
-  credentials: true
-}));
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin']
+};
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // Protees bsicas de segurana (Helmet)
 // Protees bsicas de segurana (Helmet)
