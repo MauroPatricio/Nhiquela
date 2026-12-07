@@ -1,4 +1,5 @@
-import webpush from 'web-push';
+import * as webpushModule from 'web-push';
+const webpush = webpushModule.default || webpushModule;
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
