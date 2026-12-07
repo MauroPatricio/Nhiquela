@@ -37,9 +37,10 @@ adb_crash_dump*.txt
 .env
 .env.*
 
-# Firebase
+# Firebase & Push Keys
 *-firebase-adminsdk-*.json
 keys.json
+.vapid-keys.json
 
 # Uploads
 uploads/

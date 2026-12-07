@@ -235,9 +235,10 @@ export default function ServicesTab() {
   };
 
   useEffect(() => {
+    const isProd = process.env.NODE_ENV === 'production';
     let socketUrl = process.env.EXPO_PUBLIC_SOCKET_URL || process.env.REACT_APP_SOCKET_URL;
-    if (!socketUrl) {
-      socketUrl = typeof api === 'string' ? api : api.defaults?.baseURL?.replace('/api', '') || 'https://api.nhiquelaservicos.com';
+    if (!socketUrl || (isProd && /localhost|127\.0\.0\.1/.test(socketUrl))) {
+      socketUrl = (typeof api === 'string' ? api : api.defaults?.baseURL || 'https://api.nhiquelaservicos.com/api').replace(/\/api\/?$/, '');
     }
     
     const socket = io(socketUrl, { transports: ['websocket'] });

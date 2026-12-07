@@ -203,7 +203,7 @@ const Profile = () => {
       
       const responseData = await response.json();
       
-      const serverBaseUrl = api.defaults.baseURL.replace('/api', '');
+      const serverBaseUrl = api.defaults.baseURL.replace(/\/api\/?$/, '');
       const relativeUrl = responseData.url || responseData.secure_url;
       const imageUrl = relativeUrl ? `${serverBaseUrl}${relativeUrl}` : null;
       
@@ -374,7 +374,7 @@ const Profile = () => {
           <Image
             source={
               userLogin && userData?.profileImage 
-                ? { uri: userData.profileImage.startsWith('/') ? `${require('../hooks/createConnectionApi').default.defaults.baseURL.replace('/api', '')}${userData.profileImage}` : userData.profileImage } 
+                ? { uri: userData.profileImage.startsWith('/') ? `${require('../hooks/createConnectionApi').default.defaults.baseURL.replace(/\/api\/?$/, '')}${userData.profileImage}` : userData.profileImage } 
                 : require('../assets/default1.jpg')
             }
             style={styles.avatar}

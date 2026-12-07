@@ -46,7 +46,7 @@ export default function ImportScreen() {
   useEffect(() => {
     let socket;
     try {
-      const socketUrl = api.defaults.baseURL ? api.defaults.baseURL.replace('/api', '') : '';
+      const socketUrl = api.defaults.baseURL ? api.defaults.baseURL.replace(/\/api\/?$/, '') : '';
       if (socketUrl) {
         socket = io(socketUrl, { transports: ['polling', 'websocket'] });
         socket.on('import_request_updated', () => fetchHistory());
@@ -348,7 +348,7 @@ export default function ImportScreen() {
   };
 
   const renderHistoryItem = (item) => {
-    const serverBaseUrl = api.defaults.baseURL.replace('/api', '');
+    const serverBaseUrl = api.defaults.baseURL.replace(/\/api\/?$/, '');
     const imageUrl = item.productImage && item.productImage.startsWith('http') 
       ? item.productImage 
       : (item.productImage ? `${serverBaseUrl}${item.productImage}` : null);
@@ -605,7 +605,7 @@ export default function ImportScreen() {
                         source={{ 
                           uri: selectedRequest.productImage.startsWith('http') 
                             ? selectedRequest.productImage 
-                            : `${api.defaults.baseURL.replace('/api', '')}${selectedRequest.productImage}` 
+                            : `${api.defaults.baseURL.replace(/\/api\/?$/, '')}${selectedRequest.productImage}` 
                         }} 
                         style={{ width: 54, height: 54, borderRadius: 8, marginRight: 12 }} 
                       />
@@ -783,7 +783,7 @@ export default function ImportScreen() {
                 <View style={{ flexDirection: 'row', backgroundColor: '#F9FAFB', borderRadius: 12, padding: 14, marginBottom: 16, borderWidth: 1, borderColor: '#E5E7EB' }}>
                   {detailItem.productImage ? (
                     <Image
-                      source={{ uri: detailItem.productImage.startsWith('http') ? detailItem.productImage : `${api.defaults.baseURL.replace('/api', '')}${detailItem.productImage}` }}
+                      source={{ uri: detailItem.productImage.startsWith('http') ? detailItem.productImage : `${api.defaults.baseURL.replace(/\/api\/?$/, '')}${detailItem.productImage}` }}
                       style={{ width: 80, height: 80, borderRadius: 10, marginRight: 14 }}
                       resizeMode="cover"
                     />

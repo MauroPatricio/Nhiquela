@@ -6,7 +6,7 @@ import { API_BASE_URL } from "../api/apiConfig";
 const getImageUrl = (path?: string) => {
   if (!path) return null;
   if (path.startsWith('http') || path.startsWith('data:image')) return path;
-  const baseUrl = API_BASE_URL.replace('/api', '');
+  const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
   return path.startsWith('/') ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
 };
 import { Ionicons } from "@expo/vector-icons";

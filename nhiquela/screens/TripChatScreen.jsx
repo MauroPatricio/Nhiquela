@@ -26,9 +26,7 @@ import io from 'socket.io-client';
 import api from '../hooks/createConnectionApi';
 import * as ImagePicker from 'expo-image-picker';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL
-  ? process.env.EXPO_PUBLIC_API_URL.replace('/api', '')
-  : 'http://192.168.0.2:5000';
+const BASE_URL = (api.defaults?.baseURL || process.env.EXPO_PUBLIC_API_URL || (process.env.NODE_ENV === 'production' ? 'https://api.nhiquelaservicos.com/api' : 'http://192.168.0.2:5000/api')).replace(/\/api\/?$/, '');
 
 // Regex de contactos — para bloquear partilha de números/emails
 const CONTACT_PATTERN = /(\+?\d[\d\s\-().]{7,}\d)|([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g;

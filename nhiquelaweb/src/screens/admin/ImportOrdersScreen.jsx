@@ -236,7 +236,7 @@ export default function ImportOrdersScreen() {
                         <img 
                           src={selectedOrder.quotationId.requestId.productImage.startsWith('http') 
                             ? selectedOrder.quotationId.requestId.productImage 
-                            : `${api.defaults.baseURL.replace('/api', '')}${selectedOrder.quotationId.requestId.productImage}`} 
+                            : `${api.defaults.baseURL.replace(/\/api\/?$/, '')}${selectedOrder.quotationId.requestId.productImage}`} 
                           alt="Produto" 
                           className="img-fluid rounded border bg-white p-1" 
                           style={{ maxHeight: '100px', objectFit: 'contain' }}
@@ -260,13 +260,13 @@ export default function ImportOrdersScreen() {
                   <div className="mb-3 bg-white p-2 rounded border">
                     <p className="text-muted small fw-bold mb-2">Comprovativo Anexado pelo Cliente:</p>
                     <img 
-                      src={selectedOrder.paymentProof.startsWith('http') ? selectedOrder.paymentProof : `${api.defaults.baseURL.replace('/api', '')}${selectedOrder.paymentProof}`} 
+                      src={selectedOrder.paymentProof.startsWith('http') ? selectedOrder.paymentProof : `${api.defaults.baseURL.replace(/\/api\/?$/, '')}${selectedOrder.paymentProof}`} 
                       alt="Comprovativo de Pagamento" 
                       className="img-fluid rounded"
                       style={{ maxHeight: '200px', objectFit: 'contain' }}
                     />
                     <div className="mt-2 text-end">
-                      <a href={selectedOrder.paymentProof.startsWith('http') ? selectedOrder.paymentProof : `${api.defaults.baseURL.replace('/api', '')}${selectedOrder.paymentProof}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline-primary">Abrir em Nova Aba</a>
+                      <a href={selectedOrder.paymentProof.startsWith('http') ? selectedOrder.paymentProof : `${api.defaults.baseURL.replace(/\/api\/?$/, '')}${selectedOrder.paymentProof}`} target="_blank" rel="noreferrer" className="btn btn-sm btn-outline-primary">Abrir em Nova Aba</a>
                     </div>
                   </div>
                 )}

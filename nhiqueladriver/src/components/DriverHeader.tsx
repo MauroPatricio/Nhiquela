@@ -188,7 +188,7 @@ export default function DriverHeader({
 
     // ✅ SE FOR CAMINHO RELATIVO (ex: /uploads/...)
     if (imageUri.startsWith('/')) {
-      const baseUrl = API_BASE_URL.replace('/api', '');
+      const baseUrl = API_BASE_URL.replace(/\/api\/?$/, '');
       return { uri: `${baseUrl}${imageUri}` };
     }
 

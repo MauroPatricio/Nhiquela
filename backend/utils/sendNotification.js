@@ -1,8 +1,28 @@
 import admin from '../firebase.js';
+import { parseWebPushToken, sendWebPush } from './webPush.js';
 
 export async function sendNotification(deviceToken, title, body, data = {}, type = 'default') {
   if (!deviceToken || deviceToken === 'null') {
     return { success: false, error: 'Token invalido' };
+  }
+
+  const webSub = parseWebPushToken(deviceToken);
+  if (webSub) {
+    const wpResult = await sendWebPush(webSub, {
+      title,
+      body,
+      data,
+      tag: type === 'new_order' ? `order-${data?.orderId || Date.now()}` : undefined,
+    });
+    if (wpResult.expired) {
+      try {
+        const NotificationToken = (await import('../models/NotificationToken.js')).default;
+        await NotificationToken.deleteMany({ deviceToken });
+      } catch (e) {
+        console.warn('[WebPush] Erro ao limpar subscricao expirada:', e.message);
+      }
+    }
+    return wpResult;
   }
 
   const stringifiedData = {};

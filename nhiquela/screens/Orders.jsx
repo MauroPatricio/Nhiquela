@@ -452,7 +452,7 @@ const Orders = () => {
               || item.deliveryman.vihicle_picture
               || item.deliveryman.vehicle_picture
               || '';
-            const baseUrl = api.defaults.baseURL.replace('/api', '');
+            const baseUrl = api.defaults.baseURL.replace(/\/api\/?$/, '');
             const vehicleUri = picPath
               ? (picPath.startsWith('http') || picPath.startsWith('data:image') ? picPath : picPath.startsWith('/') ? `${baseUrl}${picPath}` : `${baseUrl}/${picPath}`)
               : null;
