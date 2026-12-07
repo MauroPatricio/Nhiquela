@@ -107,10 +107,14 @@ deploy_backend() {
   cd "$dir"
 
   if [ ! -f ".env.production" ]; then
-    log "AVISO: .env.production nao encontrado em $dir — certifique-se de configurar as variaveis de producao."
+    if [ -f ".env" ]; then
+      log "Aviso: .env.production nao encontrado — usando fallback para .env."
+    else
+      log "AVISO: nem .env.production nem .env encontrado em $dir — certifique-se de configurar as variaveis de producao."
+    fi
   fi
 
-  npm install --omit=dev
+  npm install --omit=dev --legacy-peer-deps --no-audit --no-fund
 
   if command -v pm2 >/dev/null 2>&1; then
     if pm2 describe "$PM2_APP" >/dev/null 2>&1; then
@@ -130,12 +134,12 @@ deploy_web() {
   log "Build Web ($dir)..."
   cd "$dir"
 
-  npm install
+  npm install --legacy-peer-deps --no-audit --no-fund
 
   if ! VITE_API_URL="$VITE_API_URL" npm run build; then
     log "Falha inicial no Vite build (possivel bug de opcional Linux no Rollup). A reinstalar dependencias..."
     rm -rf node_modules package-lock.json
-    npm install
+    npm install --legacy-peer-deps --no-audit --no-fund
     VITE_API_URL="$VITE_API_URL" npm run build
   fi
 
